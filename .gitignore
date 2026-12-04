@@ -32,3 +32,7 @@ xcuserdata/
 *.pem
 *.pairing
 adi.pb
+
+# Public Apple trust anchors for the Python bootstrap
+!SideNekoBootstrap/ashell/sideneko/certs/*.cer
+__pycache__/

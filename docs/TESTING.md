@@ -1,51 +1,44 @@
-# SideNeko v1.0 Beta test status
+# SideNeko v1.1 verification
 
-## Completed on the development Mac
+The Python installer version is 1.1.0. Its current target is the published
+v1.0.4 Beta SideNeko IPA. Swift and native Rust app code are outside the
+bootstrap migration.
 
-- The complete Rust signing/device suite passes: 68 SideNeko core, 31 idevice,
-  58 isideload and 24 apple-codesign-quick tests (181 total).
-- SideNeko bootstrap passes 108 tests with one true-device integration case
-  skipped; the rootshell pairing module passes all 16 tests.
-- The renamed ARM64 Linux bootstrap and WASI pairing module build from the
-  tracked source with the pinned `SideNekoBootstrap/build-artifacts.sh` flow;
-  their published SHA-256 files match and contain no local developer path.
-- Xcode 27.2 clean-builds the unsigned SideNeko 1.0.0 Release for a generic
-  arm64 iOS device with the SideNekoFFI library and Live Activity extension.
-  The scripted build generates an isolated project under the ignored build
-  folder, so a tracked or locally edited Xcode project is never overwritten.
-- A fresh local clone with no prebuilt XCFramework successfully rebuilt the
-  locked Rust device core, generated the project, packaged the IPA and passed
-  the IPA validator end to end.
-- The Debug app also builds for the generic arm64 iOS Simulator destination.
-- The generated IPA is a valid ZIP containing `Payload/SideNeko.app`, bundle ID
-  `io.thanking157.sideneko`, version 1.0.0 and an arm64 executable.
-- `SideNekoFull/scripts/validate-ipa.sh dist/SideNeko.ipa` additionally checks
-  the required Info.plist identity, URL scheme, arm64 main/extension binaries,
-  deployment target, build SDK, App icon/assets, Live Activity, resolvable
-  runtime dependencies, linked Apple sign-in/signing/pairing FFI symbols and
-  absence of provisioning profiles, credentials, pairing records, local build
-  paths or an existing signature.
-- The localization checker finds all 810 Traditional Chinese and English keys
-  represented; no duplicate keys or placeholder mismatches exist. Some
-  non-primary translations remain incomplete.
-- The Mac currently has no installed iOS Simulator runtime, so simulator UI
-  tests could not run. This is recorded as unverified, not reported as a pass.
+## Desktop verification
 
-## Still required on the intended iPhone/iPad
+- On Python 3.13, 65 tests passed both with desktop cryptography 43.0.0
+  and with cryptography 3.4.8, the version a-Shell ships. Tests exercise
+  mock Apple sign-in/2FA, remote
+  pairing, transport, code-signing, manifest and bundle hash validation,
+  tampered downloads, and the loopback HTTP security rules.
+- The install script runs under dash in a test home with a local download
+  fixture. The launcher checks the installed ZIP each time it starts.
+- The public v1.0.4 asset hash was independently checked against downloaded
+  bytes. Both the main app and the Live Activity extension were re-signed
+  offline using a synthetic identity and separate test provisioning profiles.
+- Chromium checked the mobile Pages layout and release gate, plus the
+  installer VPN, sign-in, 2FA and completion screens with mock state.
+- The optional Rust differential or peer fixtures were skipped in the
+  Linux development environment. Native Swift and Rust suites remain in CI.
 
-- Run the complete website → SideNeko bootstrap → sign → install flow on the
-  intended iPhone 17 / iOS 27.3, including Apple 2FA and first trust.
-- Verify initial pairing, LocalDevVPN reconnect, imported IPA signing,
-  refresh, expiry display, SideStore/LiveContainer quick install and account
-  deletion with the account owner present.
-- Test an iPad, VoiceOver, Dynamic Type, Traditional Chinese and English
-  layouts.
-- Obtain any permission needed before publicly distributing a compiled
-  SideInstaller-derived app. The local IPA is built from the modified source;
-  no official SideInstaller IPA is copied.
+## Verify on a real iPhone and iPad
 
-No test plan can promise success on every device or that a free certificate
-will never expire or be revoked.
+1. Start with a fresh a-Shell or a-Shell mini installation on iOS/iPadOS 27+.
+   Paste the Pages command and grant Local Network access.
+2. With LocalDevVPN disconnected, verify **Tunnel off**. Connect over Wi-Fi
+   and use **Check again**. Verify the state switches to **Tunnel connected**.
+3. Tap **Install SideNeko**, open Developer Mode from the pairing prompt, and
+   complete pairing using the device passcode and the six-digit PiP code.
+   Return to a-Shell and check that pairing resumes.
+4. Sign in with a real Apple Account and complete 2FA. If Apple offers an
+   alternate SMS or call challenge, test the alternate method too.
+5. Verify installation, developer trust, launch, and the Live Activity.
+   Reinstall with the same team and check that the native app's data persists.
+6. In the native app, verify its own pairing/account setup, IPA imports,
+   signing, refresh, expiry and quick-install features.
+7. Repeat the bootstrap update and cancelled-install paths. Turn off
+   LocalDevVPN during a run and verify recovery after reconnection.
 
-The exact candidate IPA identity, public-release gates, asset name and release
-notes are tracked in `BETA_RELEASE.md`.
+PiP background behavior, LocalDevVPN reachability, Apple's live developer
+services, installation/trust and the native app regression checks require
+physical hardware. Mock or desktop tests cannot report those as passing.

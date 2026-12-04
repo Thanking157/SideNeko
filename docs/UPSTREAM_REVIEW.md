@@ -38,3 +38,10 @@ package manifests explicitly declare `license = "MIT"`. After the user supplied
 the source snapshot, SideNeko incorporated and modified those two packages in
 `SideNekoBootstrap/`, retained the MIT terms and provenance, and compiled its
 own renamed artifacts. No upstream-built siboot binary is copied or rehosted.
+
+## v1.1 Python migration
+
+Reviewed siboot 2.0.1 (`a9317226dd1ade6b457f193580f43520baeafd8e`) for the
+a-Shell installer and BariStore 1.3.3
+(`c0b19f9c6820eceaa6242dafcbfd4b9f8a790764`) for a-Shell runtime compatibility,
+device pairing, and loopback UI behavior. See the [bootstrap notices](../SideNekoBootstrap/ashell/THIRD_PARTY_NOTICES.md).

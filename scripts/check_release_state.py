@@ -1,146 +1,73 @@
 #!/usr/bin/env python3
-"""
-SideNeko
+"""Validate the public manifest and reproducible bootstrap before Pages deploys."""
 
-Copyright (C) 2026 thanking157
-
-Original code and integration by thanking157.
-"""
-
-from __future__ import annotations
-
-import hashlib
+import importlib.util
 import json
+from pathlib import Path
 import re
 import subprocess
 import sys
-from pathlib import Path
-
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
+ASHELL = ROOT / "SideNekoBootstrap/ashell"
 PAGES = "https://thanking157.github.io/SideNeko"
-RELEASE_IPA = "https://github.com/Thanking157/SideNeko/releases/latest/download/SideNeko.ipa"
-BOOTSTRAP_COMMAND = f"wget -qO- {PAGES}/bootstrap.sh | sh"
-FORBIDDEN_PUBLIC_TEXT = (
-    "sideinstaller.net",
-    "github.com/FrizzleM/SideInstaller",
-    "github.com/FrizzleM/siboot",
-    "SideNeko-v0.1.0-beta.ipa",
-    "/releases/download/v0.1.0-beta/",
-)
+COMMAND = f"curl -fsSL {PAGES}/bootstrap.sh | sh"
 
 
-def fail(message: str) -> None:
-    print(f"error: {message}", file=sys.stderr)
-    raise SystemExit(1)
+def require(condition, message):
+    if not condition:
+        raise SystemExit(f"error: {message}")
 
 
-def text(path: str) -> str:
-    file = ROOT / path
-    if not file.is_file():
-        fail(f"missing {path}")
-    return file.read_text(encoding="utf-8")
+def main():
+    sys.path.insert(0, str(ASHELL))
+    from sideneko.catalog import VERSION_PATTERN, release_asset
 
+    spec = importlib.util.spec_from_file_location("bootstrap_build", ASHELL / "build.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
 
-def require_public_text_is_ours(path: str) -> str:
-    value = text(path)
-    lowered = value.lower()
-    for forbidden in FORBIDDEN_PUBLIC_TEXT:
-        if forbidden.lower() in lowered:
-            fail(f"{path} still points at forbidden legacy/upstream content: {forbidden}")
-    return value
-
-
-def verify_hash(artifact: str) -> None:
-    path = ROOT / "docs/bootstrap" / artifact
-    sum_path = path.with_name(path.name + ".sha256")
-    if not path.is_file() or not sum_path.is_file():
-        fail(f"missing published bootstrap artifact or checksum: {artifact}")
-    fields = sum_path.read_text(encoding="utf-8").split()
-    if len(fields) != 2 or fields[1] != artifact or not re.fullmatch(r"[0-9a-f]{64}", fields[0]):
-        fail(f"invalid checksum file: {sum_path.relative_to(ROOT)}")
-    actual = hashlib.sha256(path.read_bytes()).hexdigest()
-    if actual != fields[0]:
-        fail(f"checksum mismatch for {path.relative_to(ROOT)}")
-    strings = subprocess.run(
-        ["strings", str(path)], check=True, text=True, capture_output=True,
-    ).stdout
-    if re.search(r"/Users/[^/]+/|/private/var/folders/|/var/folders/|/build/home/Downloads/", strings):
-        fail(f"published bootstrap contains a local build path: {path.relative_to(ROOT)}")
-
-
-def main() -> None:
-    try:
-        release = json.loads(text("docs/release.json"))
-    except json.JSONDecodeError as error:
-        fail(f"docs/release.json isn't valid JSON: {error}")
-
-    required = {
-        "available", "channel", "version", "installURL", "bootstrapCommand",
-        "downloadURL", "sha256", "minimumOS", "updatedAt",
-    }
-    if set(release) != required:
-        fail(f"docs/release.json keys differ from the release contract: {sorted(set(release) ^ required)}")
-    if not isinstance(release["available"], bool):
-        fail("release available must be true or false")
-    if release["bootstrapCommand"] != BOOTSTRAP_COMMAND:
-        fail("release bootstrapCommand isn't SideNeko's own GitHub Pages command")
-    if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", release["version"]):
-        fail("release version isn't a v-prefixed semantic version")
-    if not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", release["minimumOS"]):
-        fail("release minimumOS isn't a numeric iOS version")
-
-    if release["available"]:
-        if release["channel"] not in {"beta", "stable"}:
-            fail("an available release must be beta or stable")
-        if release["installURL"] != f"{PAGES}/#guide":
-            fail("available release installURL must stay on SideNeko's own guide")
-        if release["downloadURL"] != RELEASE_IPA:
-            fail("available release downloadURL must be the fixed SideNeko.ipa asset")
-        if not isinstance(release["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", release["sha256"]):
-            fail("available release must publish a lowercase SHA-256")
+    manifest = json.loads((ROOT / "docs/release.json").read_text())
+    expected_keys = {"available", "channel", "version", "installURL", "bootstrapCommand",
+                     "downloadURL", "sha256", "minimumOS", "updatedAt"}
+    require(manifest.keys() == expected_keys, "release.json fields differ from the contract")
+    require(type(manifest["available"]) is bool, "availability must be boolean")
+    require(manifest["bootstrapCommand"] == COMMAND, "bootstrap command must use SideNeko Pages")
+    require(re.fullmatch(VERSION_PATTERN, manifest["version"]), "invalid IPA release version")
+    require(manifest["minimumOS"] == "27.0", "this bootstrap targets iOS/iPadOS 27 or later")
+    if manifest["available"]:
+        require(manifest["channel"] in {"beta", "stable"}, "invalid available release channel")
+        require(manifest["installURL"] == f"{PAGES}/#guide", "unexpected Pages install route")
+        release_asset(manifest)
     else:
-        if release["channel"] != "development":
-            fail("an unavailable release must remain on the development channel")
-        for key in ("installURL", "downloadURL", "sha256"):
-            if release[key] is not None:
-                fail(f"unavailable release must keep {key} null")
+        require(manifest["channel"] == "development", "unavailable release must use development")
+        require(all(manifest[key] is None for key in ("installURL", "downloadURL", "sha256")),
+                "unavailable release points at an asset")
 
-    page = require_public_text_is_ours("docs/index.html")
-    site = require_public_text_is_ours("docs/assets/site.js")
-    bootstrap = require_public_text_is_ours("docs/bootstrap.sh")
-    source_bootstrap = require_public_text_is_ours("SideNekoBootstrap/minis/install.sh")
-    sign_source = require_public_text_is_ours("SideNekoBootstrap/minis/src/sign.rs")
+    script = Path(build.INSTALL).read_text()
+    published = Path(build.OUT).read_bytes()
+    with tempfile.TemporaryDirectory() as folder:
+        build.OUT = str(Path(folder) / "sideneko.zip")
+        digest, _ = build.build()
+        require(Path(build.OUT).read_bytes() == published, "bootstrap ZIP differs from source. Run ashell/build.py.")
+    require(f"SHA256={digest}\n" in script, "published bootstrap SHA-256 differs")
+    require(f"VERSION={build.version()}\n" in script, "published bootstrap version differs")
+    require("https://raw.githubusercontent.com/Thanking157/SideNeko/main/docs/bootstrap/sideneko.zip" in script,
+            "bootstrap ZIP must come from SideNeko GitHub")
+    require((ROOT / "docs/assets/site.css").read_bytes() == (ASHELL / "sideneko/installer.css").read_bytes(),
+            "Pages and the installer must share SideNeko's style")
+    require((ROOT / "docs/assets/icon.png").read_bytes() == (ASHELL / "sideneko/assets/SideNeko.png").read_bytes(),
+            "installer must use the original SideNeko icon")
 
-    if f"{PAGES}/bootstrap.sh" not in page or "./sideneko-pair.wasm" not in page:
-        fail("website guide no longer points at SideNeko's bootstrap and pairing tool")
-    if 'fetch("release.json", { cache: "no-store" })' not in site:
-        fail("website no longer reads the no-cache release gate")
-    if "release.available && release.installURL" not in site:
-        fail("website can bypass the release availability gate")
-    for path, value in (("docs/bootstrap.sh", bootstrap),
-                        ("SideNekoBootstrap/minis/install.sh", source_bootstrap)):
-        if f"{PAGES}/bootstrap" not in value or RELEASE_IPA not in value:
-            fail(f"{path} doesn't use SideNeko's own bootstrap and IPA locations")
-    if RELEASE_IPA not in sign_source:
-        fail("compiled bootstrap default IPA isn't SideNeko.ipa from this repository")
-
-    verify_hash("sideneko-bootstrap-aarch64")
-    verify_hash("sideneko-pair.wasm")
-
-    tracked_ipas = subprocess.run(
-        ["git", "ls-files", "*.ipa"], cwd=ROOT, check=True,
-        text=True, capture_output=True,
-    ).stdout.splitlines()
-    if tracked_ipas:
-        fail(f"compiled IPA must not be committed to source: {', '.join(tracked_ipas)}")
-
-    print("SideNeko release safety check passed")
-    print(f"  release: {release['version']} ({'available' if release['available'] else 'gated'})")
-    print("  public URLs: SideNeko-owned")
-    print("  bootstrap checksums: valid")
-    print("  legacy/upstream install redirects: none")
-    print("  tracked IPA files: none")
+    for name in ("docs/index.html", "docs/assets/site.js", "docs/bootstrap.sh"):
+        value = (ROOT / name).read_text().lower()
+        require(not any(term in value for term in ("rootshell", "open minis", ".wasm", "frizzlem/")),
+                f"obsolete install source in {name}")
+    require(COMMAND in (ROOT / "docs/assets/site.js").read_text(), "Pages command differs from the manifest")
+    tracked = subprocess.check_output(["git", "ls-files", "*.ipa"], cwd=ROOT, text=True)
+    require(not tracked, "compiled IPA must stay out of the source tree")
+    print(f"SideNeko bootstrap {build.version()} and IPA manifest {manifest['version']} validated.")
 
 
 if __name__ == "__main__":

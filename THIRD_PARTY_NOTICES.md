@@ -35,3 +35,8 @@ their locked transitive dependencies. The app now bundles offline copies of
 the SideNeko, incorporated-source and direct dependency licences, plus a
 `cargo-about` report generated from the locked iOS Rust dependency graph. See
 `docs/SIGNING_ENGINE_REVIEW.md`.
+
+## SideNeko v1.1 Python bootstrap
+
+See [a-Shell bootstrap third-party notices](SideNekoBootstrap/ashell/THIRD_PARTY_NOTICES.md)
+for siboot, BariStore and SideInstaller attribution and license terms.

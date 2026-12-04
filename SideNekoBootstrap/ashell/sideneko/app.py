@@ -1,0 +1,583 @@
+import copy
+import os
+import threading
+import time
+
+from . import VERSION, ashell, catalog, held, http, install, state
+from .apple import gsa, portal as portal_mod
+from .device import jit, services, session as session_mod, tcp, tls_psk, xpc
+from .log import line as log
+from .pairing import flow
+from .sign import bundle, p12
+
+# SideInstaller's eight steps, as its Install tab names them.
+STEPS = ("network", "pair", "connect", "signin", "download", "sign", "install", "finish")
+PENDING, ACTIVE, WAITING, DONE, FAILED = "pending", "active", "waiting", "done", "failed"
+
+DEVMODE_OFF = "Developer Mode is off."
+NO_DEVICE = "This device is not paired yet."
+BUSY = "sideneko is busy. Try again when it’s done."
+
+
+class Failure(Exception):
+    """A task's end, in words for the page, with SideInstaller's guide for it
+    when there's one ({title, steps, action: [label, what] or None})."""
+
+    def __init__(self, message, guide=None):
+        super().__init__(message)
+        self.guide = guide
+
+
+class Cancelled(Failure):
+    pass
+
+
+class NotPairedYet(Exception):
+    pass
+
+
+def _bounded(f, secs, why):
+    """f() on a thread of its own, at most `secs` seconds: after a-Shell was
+    in the background, a tunnel iOS took away may never answer."""
+    out = {}
+
+    def run():
+        try:
+            out["value"] = f()
+        except BaseException as e:
+            out["error"] = e
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(secs)
+    if t.is_alive():
+        raise session_mod.NoRoute(why)
+    if "error" in out:
+        raise out["error"]
+    return out.get("value")
+
+
+def words(e):
+    """An exception in words for the page; one sideneko didn't expect is
+    logged with where it happened."""
+    known = (Failure, NotPairedYet, gsa.LoginError, portal_mod.PortalError, install.InstallError,
+             catalog.CatalogError, http.HttpError, session_mod.OpenError, bundle.BundleError, p12.P12Error, jit.JitError,
+             services.ServiceError, tcp.TcpError, xpc.XpcError, tls_psk.TlsError, RuntimeError, ValueError, OSError,
+             TimeoutError)
+    if isinstance(e, known):
+        return str(e) or type(e).__name__
+    log("app: unexpected error")
+    return "SideNeko encountered an unexpected error."
+
+
+BOOT = os.urandom(6).hex()
+
+
+def boot_id():
+    """This run's id: the page reloads when it changes (a new sideneko)."""
+    return BOOT
+
+
+def _text(d, k):
+    v = d.get(k) if isinstance(d, dict) else None
+    return v if isinstance(v, str) else ""
+
+
+def display_name(d):
+    """An installed app's name as its Home Screen shows it."""
+    return _text(d, "CFBundleDisplayName") or _text(d, "CFBundleName") or _text(d, "CFBundleIdentifier")
+
+
+def sign_failure(e):
+    """A signing failure, with SideInstaller's guide for it when there's one."""
+    m = str(e).lower()
+    if "app id" in m and ("all 10" in m or "no app id left" in m):
+        guide = {"title": "Out of App IDs", "action": None, "steps": [
+            "A free Apple ID gets 10 App IDs a week, one per app.", "Wait for one to expire, or use another Apple ID."]}
+    elif "1102" in m:
+        guide = {"title": "Apple won't sign for this Apple ID", "action": None, "steps": [
+            "Apple's developer services aren't available to this Apple ID.", "Use another Apple ID."]}
+    elif "2160" in m:
+        guide = {"title": "Verify the Apple ID's email", "action": None, "steps": [
+            "Verify your email at account.apple.com.", "Then install again."]}
+    elif "register this iphone" in m or "8220" in m:
+        guide = {"title": "Apple wouldn't register this iPhone", "action": None, "steps": [
+            "A team can register 100 devices a year.", "Try again later, or use another Apple ID."]}
+    else:
+        guide = None
+    return Failure(str(e), guide)
+
+def saved_team():
+    """The team saved for the signed-in Apple ID: (id, name, free or None)."""
+    lines = [l.strip() for l in state.read_text("team").splitlines()]
+    if not lines or not lines[0]:
+        return None
+    kind = lines[2] if len(lines) > 2 else ""
+    return lines[0], lines[1] if len(lines) > 1 else "", True if kind == "free" else False if kind == "paid" else None
+
+
+class App:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.busy_lock = threading.Lock()
+        self.session_lock = threading.Lock()
+        self.apple_lock = threading.Lock()
+        self.session = None
+        self.apple_pair = None      # (GrandSlam, Account)
+        self.answers = {}           # question id -> [Event, answer]
+        self.job = 0                # which install or task runs: a cancelled one ends without a word
+        self.current = None         # its Cancel (an Event), which its thread also has in `local`
+        self.local = threading.local()
+        self.i = {
+            "device": {"paired": False, "name": "", "udid": "", "model": "", "ios": "", "devmode": None,
+                       "vpn": None},
+            "run": self._run(),
+            "question": None, "next_id": 0, "pairing": None,
+        }
+        record = flow.load_record()
+        if record is not None:
+            self.i["device"].update(paired=True, udid=record.peer.udid, name=record.peer.name,
+                                    model=record.peer.model)
+        self.route_lock = threading.Lock()
+        self.check_network()
+
+    @staticmethod
+    def _run():
+        return {"running": False, "steps": [
+            {"key": k, "title": t, "state": PENDING} for k, t in zip(STEPS, (
+                "Connect LocalDevVPN", "Pair this device", "Open the device link", "Sign in to Apple",
+                "Verify SideNeko IPA", "Sign SideNeko", "Install SideNeko", "Finish setup"))
+        ], "status": "", "progress": None, "error": "", "guide": None, "done": None}
+
+    def snapshot(self):
+        with self.lock:
+            return copy.deepcopy({"boot": boot_id(), "vpn": self.i["device"]["vpn"],
+                                  "run": self.i["run"], "question": self.i["question"],
+                                  "pairing": self.i["pairing"], "busy": self.busy()})
+
+    def ask(self, kind, title, message="", options=(), steps=(), notes=(), button="", email=""):
+        """Shows a popup and waits for its answer (None: closed or cancelled)."""
+        event = threading.Event()
+        with self.lock:
+            if self.stopped():
+                return None
+            self.i["next_id"] += 1
+            qid = self.i["next_id"]
+            self.answers[qid] = [event, None]
+            self.i["question"] = {"id": qid, "kind": kind, "title": title, "message": message,
+                                  "options": list(options), "steps": list(steps), "notes": list(notes),
+                                  "button": button, "email": email}
+        event.wait()
+        with self.lock:
+            answer = self.answers.pop(qid, [None, None])[1]
+            if self.i["question"] and self.i["question"]["id"] == qid:
+                self.i["question"] = None
+        return answer
+
+    def answer(self, qid, value):
+        with self.lock:
+            slot = self.answers.get(qid)
+            if slot is None or slot[0].is_set():
+                return False
+            slot[1] = value
+            slot[0].set()
+            return True
+
+    def _close_questions(self):
+        """Every waiting popup answered with None (a cancel)."""
+        with self.lock:
+            for slot in self.answers.values():
+                slot[1] = None
+                slot[0].set()
+            self.i["question"] = None
+
+    def choose(self, title, message, options):
+        v = self.ask("choice", title, message, options)
+        return v if isinstance(v, str) else None
+
+    def busy(self):
+        if self.busy_lock.acquire(blocking=False):
+            self.busy_lock.release()
+            return False
+        return True
+
+    def stopped(self):
+        """Whether the install or task of this thread was cancelled."""
+        cancel = getattr(self.local, "cancel", None)
+        return cancel is not None and cancel.is_set()
+
+    def check_cancel(self):
+        if self.stopped():
+            raise Cancelled("Cancelled.")
+
+    def show(self, text):
+        """The run's or task's status line, whatever happened to it."""
+        with self.lock:
+            if self.i["run"]["running"]:
+                self.i["run"].update(status=text, progress=None)
+
+    def status(self, text):
+        """The status line; a cancelled run's or task's thread stops here."""
+        self.check_cancel()
+        self.show(text)
+
+    def progress(self, text, pct):
+        self.check_cancel()
+        with self.lock:
+            if self.i["run"]["running"]:
+                self.i["run"].update(status=text, progress=min(int(pct), 100))
+
+    def _start(self):
+        """Takes the busy lock for a new install or task: (its number, its
+        Cancel), or None while another runs."""
+        if not self.busy_lock.acquire(blocking=False):
+            return None
+        with self.lock:
+            self.job += 1
+            self.current = threading.Event()
+            return self.job, self.current
+
+    def check_network(self):
+        """The header's tunnel dot: Wi-Fi and LocalDevVPN checked in the
+        background, unless an install or a task is using them."""
+        if self.busy() or not self.route_lock.acquire(blocking=False):
+            return
+        with self.lock:
+            self.i["device"]["vpn"] = None
+
+        def check():
+            connected = False
+            try:
+                connected = session_mod.route() is None
+            except OSError:
+                pass
+            finally:
+                try:
+                    with self.lock:
+                        if not self.busy():
+                            self.i["device"]["vpn"] = connected
+                finally:
+                    self.route_lock.release()
+
+        threading.Thread(target=check, daemon=True, name="route").start()
+
+    def check_route(self):
+        why = session_mod.route()
+        with self.lock:
+            self.i["device"]["vpn"] = why is None
+        if why:
+            raise session_mod.NoRoute(why)
+
+    def device(self):
+        """A live session (reused while it answers), or why there's none."""
+        with self.session_lock:
+            s = self.session
+            if s is not None:
+                try:
+                    dm = _bounded(lambda: services.developer_mode(s), 10, session_mod.NO_ROUTE)
+                    with self.lock:
+                        self.i["device"]["devmode"] = dm
+                    return s
+                except Exception:
+                    log("device: the kept tunnel doesn't answer; opening a new one")
+                    s.close()
+                    self.session = None
+            self.check_route()
+            record = flow.load_record()
+            if record is None:
+                raise NotPairedYet(NO_DEVICE)
+            s = _bounded(lambda: session_mod.Session(record), 45, session_mod.NO_ROUTE)
+            try:
+                values = services.device_values(s)
+            except Exception:
+                values = {}
+            try:
+                dm = services.developer_mode(s)
+            except Exception:
+                dm = None
+
+            def field(k, rsd):
+                for v in (values.get(k), s.properties.get(rsd)):
+                    if isinstance(v, str) and v:
+                        return v
+                return ""
+
+            with self.lock:
+                d = self.i["device"]
+                d.update(devmode=dm, paired=True, udid=field("UniqueDeviceID", "UniqueDeviceID") or s.udid,
+                         name=field("DeviceName", "DeviceName") or record.peer.name,
+                         model=field("ProductType", "ProductType") or record.peer.model,
+                         ios=field("ProductVersion", "OSVersion"))
+            self.session = s
+            return s
+
+    def drop_session(self):
+        with self.session_lock:
+            if self.session is not None:
+                self.session.close()
+            self.session = None
+
+    def pair_now(self):
+        """A new pairing: announced to Settings, the code shown when it asks
+        (on the page, and in the Picture in Picture that keeps a-Shell
+        running behind Settings)."""
+        go = self.ask("pairing", "Pair this iPhone", button="Start pairing", steps=[
+            "Tap Start pairing, then open Settings › Privacy & Security › Developer Mode.",
+            "Tap Pair with SideNeko at the bottom.",
+            "Enter your passcode, then sideneko's code.",
+            "Come back to %s." % ashell.app_name()], notes=[
+            "No Developer Mode in Settings? It appears once pairing starts.",
+            "A Picture in Picture keeps sideneko running while you're in Settings, and shows the code."]) is True
+        if not go:
+            raise Cancelled("Pairing cancelled.")
+
+        def on_event(kind, value):
+            # Called from the announcer's threads: shown, never raised from.
+            if kind == "waiting":
+                with self.lock:
+                    self.i["pairing"] = {"code": None}
+                self.show("Waiting for Settings")
+            elif kind == "code":
+                code, attempt = value
+                with self.lock:
+                    self.i["pairing"] = {"code": code}
+                self.show("Enter the new code in Settings" if attempt > 1 else "Enter the code in Settings")
+            elif kind == "wrong":
+                with self.lock:
+                    self.i["pairing"] = {"code": None}
+                self.show("Wrong code. Tap Pair with SideNeko again for a new one (%d tries left)." % value)
+            elif kind == "paired":
+                self.show("Device paired")
+
+        try:
+            record = flow.run(on_event, getattr(self.local, "cancel", None))
+        except flow.Failed as e:
+            raise Cancelled(str(e)) if str(e) == flow.CANCELLED else Failure(str(e))
+        finally:
+            with self.lock:
+                self.i["pairing"] = None
+        self.drop_session()
+        with self.lock:
+            self.i["device"].update(paired=True, udid=record.peer.udid, name=record.peer.name,
+                                    model=record.peer.model)
+        return record
+
+    def apple(self):
+        """The signed-in Apple ID: kept while its token lasts, the saved one
+        renewed without a password, else a sign-in popup."""
+        with self.apple_lock:
+            if self.apple_pair and self.apple_pair[1].token_fresh():
+                return self.apple_pair
+            saved = gsa.Account.load()
+            if saved is not None:
+                self.status("Signing in with the saved sign-in")
+                try:
+                    self.apple_pair = gsa.resume()
+                    return self.apple_pair
+                except Exception as e:
+                    log("apple: the saved sign-in didn't work (%s); asking for the password" % e)
+            answer = self.ask("signin", "Sign in with your Apple Account",
+                              "Sign-in uses Apple and a third-party Anisette service for device authentication. "
+                              "Your password and verification code are kept in memory only.",
+                              email=saved.email if saved else "")
+            if not isinstance(answer, dict):
+                raise Cancelled("Sign-in cancelled.")
+            email = str(answer.get("email") or "").strip().lower()
+            password = str(answer.get("password") or "")
+            if not email or not password:
+                raise Cancelled("Sign-in cancelled.")
+
+            def ask_code(prompt):
+                v = self.ask("code", "Verification code", prompt.message,
+                             ["%s\t%s" % (value, label) for value, label in prompt.options])
+                return v if isinstance(v, str) else None
+
+            try:
+                gs, account = gsa.login(email, password, ask_code, self.status, http.Client(timeout=60, user_agent="SideNeko/" + VERSION))
+            except gsa.Cancelled:
+                raise Cancelled("Sign-in cancelled.")
+            try:
+                account.save()
+            except OSError as e:
+                raise Failure("Signed in, but the sign-in couldn't be kept: %s" % e)
+            self.apple_pair = (gs, account)
+            return self.apple_pair
+
+    def portal(self, apple):
+        return portal_mod.Portal(apple[0], apple[1])
+
+    def team(self, apple):
+        """The team that signs: saved, or asked once when Apple lists several."""
+        saved = saved_team()
+        self.status("Reading your developer teams")
+        teams = self.portal(apple).teams()
+        if not teams:
+            raise Failure("This Apple ID has no developer team.")
+        team = teams[0]
+        matching = next((item for item in teams if saved and item.id == saved[0]), None)
+        if matching:
+            team = matching
+        elif len(teams) > 1:
+            labels = ["%s · %s (%s)" % ("Free" if t.free else "Paid", t.name, t.id) for t in teams]
+            pick = self.choose("Which team signs?", "Free teams' apps last 7 days, paid teams' a year.", labels)
+            if pick not in labels:
+                raise Cancelled("Cancelled.")
+            team = teams[labels.index(pick)]
+        try:
+            state.write_private(state.path("team"), "%s\n%s\n%s" % (team.id, team.name, "free" if team.free else "paid"))
+        except OSError:
+            pass
+        return team
+
+    def context(self, apple, team):
+        with self.lock:
+            udid, name = self.i["device"]["udid"], self.i["device"]["name"] or "iPhone"
+        return install.Context(self.portal(apple), team, udid, name, self.choose, self.status, self.progress)
+
+    def set_step(self, key, st):
+        with self.lock:
+            for s in self.i["run"]["steps"]:
+                if s["key"] == key:
+                    s["state"] = st
+
+    def cancel_install(self):
+        with self.lock:
+            r = self.i["run"]
+            if r["running"]:
+                r.update(running=False, progress=None, error="Install cancelled.")
+                for s in r["steps"]:
+                    if s["state"] in (ACTIVE, WAITING):
+                        s["state"] = PENDING
+                if self.current is not None:
+                    self.current.set()
+            self.i["pairing"] = None
+        self._close_questions()
+        log("install: cancelled")
+
+    def start_install(self):
+        started_job = self._start()
+        if started_job is None:
+            raise Failure(BUSY)
+        number, cancel = started_job
+        with self.lock:
+            self.i["run"] = dict(self._run(), running=True)
+
+        def run():
+            self.local.cancel = cancel
+            try:
+                try:
+                    done, error, guide = self.install_run(), None, None
+                except Failure as e:
+                    done, error, guide = None, str(e), e.guide
+                except Exception as e:
+                    done, error, guide = None, words(e), None
+                with self.lock:
+                    if self.job != number or cancel.is_set():
+                        log("install: ended after its cancel")
+                        return
+                    r = self.i["run"]
+                    r.update(running=False, progress=None)
+                    if error is None:
+                        log("install: done: %s" % done["title"])
+                        r["done"] = done
+                    else:
+                        log("install: stopped: %s" % error)
+                        # A cancel (a popup closed) isn't a failure: the step is left undone.
+                        st = PENDING if error.endswith("cancelled.") else FAILED
+                        for s in r["steps"]:
+                            if s["state"] in (ACTIVE, WAITING):
+                                s["state"] = st
+                                break
+                        r["error"], r["guide"] = error, guide
+                    self.i["question"], self.i["pairing"] = None, None
+            finally:
+                self.busy_lock.release()
+
+        threading.Thread(target=run, daemon=True, name="install").start()
+
+
+    def install_run(self):
+        self.set_step("network", ACTIVE)
+        why = session_mod.route()
+        with self.lock:
+            self.i["device"]["vpn"] = why is None
+        if why:
+            raise Failure(why)
+        self.set_step("network", DONE)
+        self.status("Checking the published SideNeko IPA")
+        self.set_step("download", ACTIVE)
+        ipa = catalog.download(self.progress, self.check_cancel)
+        self.check_cancel()
+        self.set_step("download", DONE)
+
+        # 2 · Get pairing file, 3 · Open the device link.
+        paired_now = False
+        while True:
+            if flow.load_record() is None:
+                self.set_step("pair", WAITING)
+                self.pair_now()
+                paired_now = True
+            self.set_step("pair", DONE)
+            self.set_step("connect", ACTIVE)
+            self.status("Opening the device link")
+            # An iPhone paired just now starts its pairing service then: looked for again a few times.
+            last = None
+            for attempt in range(3 if paired_now else 1):
+                if attempt:
+                    time.sleep(3)
+                    self.check_cancel()
+                try:
+                    self.check_cancel()
+                    s = self.device()
+                    last = None
+                    break
+                except (session_mod.OpenError, NotPairedYet) as e:
+                    last = e
+            if last is None:
+                session = s
+                break
+            if isinstance(last, session_mod.NotPaired) and not paired_now:
+                log("install: the iPhone no longer takes the saved pairing; pairing again")
+                try:
+                    os.remove(flow.record_path())
+                except OSError:
+                    pass
+                self.set_step("connect", PENDING)
+                continue
+            if isinstance(last, session_mod.NoRoute):
+                raise Failure(str(last))
+            raise Failure("Couldn't reach this iPhone (%s). Check LocalDevVPN and try again." % last)
+        with self.lock:
+            devmode, ios = self.i["device"]["devmode"], self.i["device"]["ios"]
+        if devmode is False:
+            raise Failure(DEVMODE_OFF, {"title": "Turn on Developer Mode", "action": [
+                "Show Developer Mode in Settings", "devmode_show"], "steps": [
+                "Turn on Settings › Privacy & Security › Developer Mode.",
+                "The iPhone restarts. Unlock it and tap Turn On.",
+                "Type sideneko in %s and install again." % ashell.app_name()]})
+        if ios and int(ios.split(".")[0]) < 27:
+            raise Failure("SideNeko requires iOS or iPadOS 27 or later.")
+        self.set_step("connect", DONE)
+
+        self.set_step("signin", ACTIVE)
+        apple = self.apple()
+        team = self.team(apple)
+        self.set_step("signin", DONE)
+        try:
+            self.set_step("sign", ACTIVE)
+            ctx = self.context(apple, team)
+            prepared = install.sign(ctx, install.shared(ctx), ipa)
+            self.set_step("sign", DONE)
+            self.set_step("install", ACTIVE)
+            self.check_cancel()
+            install.install(session, prepared, lambda stage, pct: self.progress(stage, pct))
+            self.set_step("install", DONE)
+        except (install.InstallError, portal_mod.PortalError, bundle.BundleError, p12.P12Error) as e:
+            raise sign_failure(e)
+        finally:
+            try:
+                os.remove(install.signed_path())
+            except FileNotFoundError:
+                pass
+        self.set_step("finish", DONE)
+        return {"title": "SideNeko is installed", "trust": True}

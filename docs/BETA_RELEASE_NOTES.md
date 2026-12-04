@@ -1,4 +1,5 @@
 # SideNeko v1.0.0 Beta ฅ^•ﻌ•^ฅ
+> 歷史紀錄。現行安裝方式請見 [v1.1](V1_1_RELEASE.md)。
 
 第一個具備完整底層的 SideNeko 測試版本。
 

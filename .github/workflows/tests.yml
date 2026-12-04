@@ -43,17 +43,18 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
 
   bootstrap:
-    name: SideNeko bootstrap
-    runs-on: macos-15
+    name: SideNeko a-Shell bootstrap
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - name: 測試 Open Minis 安裝流程
-        working-directory: SideNekoBootstrap/minis
-        run: cargo test --locked
-      - name: 測試 rootshell 配對流程
-        working-directory: SideNekoBootstrap/rootshell
-        run: cargo test --locked
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r SideNekoBootstrap/ashell/requirements-test.txt
+      - run: python -m unittest discover -s SideNekoBootstrap/ashell/tests -v
+      - run: dash -n docs/bootstrap.sh
+      - run: node --check SideNekoBootstrap/ashell/sideneko/installer.js
+      - run: node --check docs/assets/site.js
 
   translations:
     name: 翻譯完整性

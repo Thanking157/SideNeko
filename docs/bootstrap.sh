@@ -1,55 +1,44 @@
 #!/bin/sh
-#
-# SideNeko on-device bootstrap
-# Copyright (C) 2026 thanking157
-#
+# Paste into a-Shell or a-Shell mini. Keep the SHA-256 in sync with build.py.
+SHA256=70fd2ea32f782939b4ef0e23887d542773ccd645178727cb1f58c564617113c1
+VERSION=1.1.0
+URL=https://raw.githubusercontent.com/Thanking157/SideNeko/main/docs/bootstrap/sideneko.zip
+DOCS="$HOME/Documents"
+installed=0
 
-set -eu
-
-BASE="${SIDENEKO_BOOTSTRAP_BASE:-https://thanking157.github.io/SideNeko/bootstrap}"
-IPA="${SIDENEKO_IPA:-https://github.com/Thanking157/SideNeko/releases/latest/download/SideNeko.ipa}"
-DIR="$HOME/.sideneko/bin"
-BIN="$DIR/sideneko-bootstrap"
-PART="$BIN.part"
-SUM="$BIN.sha256"
-
-fetch() {
-  if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "$1" -o "$2"
-  else
-    wget -qO "$2" "$1"
+if [ "$TERM_PROGRAM" != "a-Shell" ]; then
+  echo "Open a-Shell or a-Shell mini on your iPhone or iPad and run this command there."
+elif work=$(mktemp -d "$DOCS/.sideneko-install.XXXXXXXX"); then
+  # Use dash's printf. a-Shell's cat and python3 -c handle piped arguments differently.
+  printf '%s\n' \
+    'import hashlib, os, sys' \
+    'archive, expected, work = sys.argv[1:]' \
+    'with open(archive, "rb") as source:' \
+    '    if hashlib.sha256(source.read()).hexdigest() != expected:' \
+    '        raise SystemExit("SideNeko bootstrap SHA-256 mismatch.")' \
+    'for module in list(sys.modules):' \
+    '    if module == "sideneko" or module.startswith("sideneko."):' \
+    '        del sys.modules[module]' \
+    'sys.path.insert(0, archive)' \
+    'from sideneko import state, update' \
+    'os.makedirs(state.home(), mode=0o700, exist_ok=True)' \
+    'print("Installed SideNeko bootstrap " + update.place(archive, expected))' \
+    'with open(os.path.join(work, "done"), "w"):' \
+    '    pass' > "$work/check.py"
+  echo "Downloading SideNeko bootstrap $VERSION…"
+  if curl -fsSL --connect-timeout 20 --max-time 180 -o "$work/sideneko.zip" "$URL"; then
+    python3 "$work/check.py" "$work/sideneko.zip" "$SHA256" "$work"
   fi
-}
-
-fail() {
-  echo "SideNeko bootstrap: $1" >&2
-  exit 1
-}
-
-case "$(uname -m)" in
-  aarch64 | arm64) ;;
-  *) fail "請在 iPhone／iPad 的 Open Minis 內執行這個指令。" ;;
-esac
-
-mkdir -p "$DIR"
-echo "正在下載 SideNeko bootstrap…"
-fetch "$BASE/sideneko-bootstrap-aarch64.sha256" "$SUM" || fail "無法下載校驗碼。"
-fetch "$BASE/sideneko-bootstrap-aarch64" "$PART" || fail "無法下載安裝器。"
-
-EXPECTED="$(awk '{print $1}' "$SUM")"
-ACTUAL="$(sha256sum "$PART" | awk '{print $1}')"
-[ -n "$EXPECTED" ] || fail "校驗碼是空的。"
-[ "$ACTUAL" = "$EXPECTED" ] || fail "下載內容校驗失敗，已停止執行。"
-
-chmod 755 "$PART"
-mv "$PART" "$BIN"
-ln -sf "$BIN" /usr/local/bin/sideneko-bootstrap 2>/dev/null || true
-echo "下載完成，準備簽署 SideNeko ฅ^•ﻌ•^ฅ"
-
-if [ -t 0 ]; then
-  exec "$BIN" --ipa "$IPA" "$@"
-elif [ -r /dev/tty ] && (: </dev/tty) 2>/dev/null; then
-  exec "$BIN" --ipa "$IPA" "$@" </dev/tty
+  if [ -f "$work/done" ]; then
+    installed=1
+  else
+    echo "SideNeko bootstrap installation failed."
+  fi
+  rm -rf "$work"
 else
-  exec "$BIN" --ipa "$IPA" "$@"
+  echo "SideNeko could not create a temporary folder in Documents."
+fi
+
+if [ "$installed" = 1 ]; then
+  python3 "$DOCS/bin/sideneko"
 fi

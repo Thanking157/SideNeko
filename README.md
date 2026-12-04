@@ -42,10 +42,24 @@ SideNeko 是我製作的一款免費、非商業、開源的 iOS / iPadOS 側載
 - 🌎 **多語言** — 支援繁體中文與英文。
 - 🔒 **隱私保護** — 不透過 SideNeko 自營伺服器處理帳號秘密資料。
 
-## 📲 安裝
-SideNeko 的目標是讓使用者只需要 iPhone 或 iPad，就可以完成首次安裝！
-安裝網站：
-https://thanking157.github.io/SideNeko/
+## 📲 安裝 SideNeko v1.1
+
+在要安裝的 iPhone 或 iPad 上開啟 [SideNeko 安裝網站](https://thanking157.github.io/SideNeko/#guide)。
+需要 iOS／iPadOS 27 以上、Wi-Fi、開發者模式、LocalDevVPN，以及 a-Shell 或 a-Shell mini。
+
+```sh
+curl -fsSL https://thanking157.github.io/SideNeko/bootstrap.sh | sh
+```
+
+1. 在 LocalDevVPN 點 **Connect**，在 a-Shell 貼上指令並允許本機網路存取。
+2. 在 a-Shell 內的頁面點 **Install SideNeko**。如果顯示 **Tunnel off**，連線後點 **Check again**。
+3. 首次安裝時點 **Start pairing**，開啟「設定 › 隱私權與安全性 › 開發者模式 › Pair with SideNeko」，輸入裝置密碼及子母畫面的配對碼。
+4. 回到 a-Shell，依提示登入 Apple 帳號並完成 2FA。保持 a-Shell 在前景直到簽署及安裝完成。
+5. 首次安裝後，在「設定 › 一般 › VPN 與裝置管理」信任自己的 Apple 帳號開發者憑證。
+
+之後輸入 `sideneko` 重新開啟安裝器。更新時先在安裝器的終端機輸入
+`quit`，再執行 `sideneko update`。v1.1 是安裝器版本，目前固定下載已發布的
+SideNeko v1.0.4 Beta IPA。實機驗證項目見 [測試說明](docs/TESTING.md)。
 
 ## ⚠️ 注意
 這是我第一次製作這類 iOS 側載 App w

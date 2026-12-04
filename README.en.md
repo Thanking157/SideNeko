@@ -49,13 +49,26 @@ The following features are planned for SideNeko v1.0:
 - 🌎 **Multiple Languages** — Support Traditional Chinese and English.
 - 🔒 **Privacy Protection** — No account secrets are processed through servers operated by SideNeko.
 - 
-## 📲 Installation
+## 📲 Install SideNeko v1.1
 
-SideNeko aims to let users complete the initial installation using only their iPhone or iPad!
+Open the [SideNeko install page](https://thanking157.github.io/SideNeko/#guide)
+on the device you want to install on. You'll need iOS or iPadOS 27 or later,
+Wi-Fi, Developer Mode, LocalDevVPN, and a-Shell or a-Shell mini.
 
-Installation website:
+```sh
+curl -fsSL https://thanking157.github.io/SideNeko/bootstrap.sh | sh
+```
 
-https://thanking157.github.io/SideNeko/
+1. Tap **Connect** in LocalDevVPN. Paste the command in a-Shell and allow Local Network access.
+2. Tap **Install SideNeko** in the a-Shell page. If it says **Tunnel off**, connect LocalDevVPN and tap **Check again**.
+3. On the first install, tap **Start pairing**. Go to Settings › Privacy & Security › Developer Mode › **Pair with SideNeko** and enter the device passcode and the code shown in Picture in Picture.
+4. Return to a-Shell to sign in to Apple and complete 2FA. Keep a-Shell in the foreground until signing and installation finish.
+5. For the first install, trust your Apple Account in Settings › General › VPN & Device Management.
+
+Type `sideneko` to reopen the installer. To update, type `quit` in the
+installer terminal, then run `sideneko update`. v1.1 identifies the installer.
+It currently installs the published SideNeko v1.0.4 Beta IPA. See the [test
+status](docs/TESTING.md) for what still needs an iPhone or iPad.
 
 ## 🔒 Privacy
 

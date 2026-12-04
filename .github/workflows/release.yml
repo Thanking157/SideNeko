@@ -1,9 +1,9 @@
-name: 發布 SideNeko Beta
+name: 發布歷史 SideNeko v1.0.4 Beta
 
 on:
   push:
     tags:
-      - "v*"
+      - "v1.0.4"
 
 permissions:
   contents: write

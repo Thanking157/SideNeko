@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Install SideNeko</title>
+  <link rel="stylesheet" href="installer.css">
+  <script src="installer.js" defer></script>
+</head>
+<body>
+  <main class="card">
+    <header class="brand">
+      <img src="assets/SideNeko.png" alt="" width="108" height="108">
+      <h1>SideNeko</h1>
+      <p>Sideloading, the neko way.</p>
+      <p id="tunnel" class="tunnel" aria-live="polite" data-state="checking">Checking tunnel…</p>
+    </header>
+
+    <section class="network">
+      <div id="vpn-help">
+        <h2>Connect LocalDevVPN</h2>
+        <p>Join Wi-Fi, open LocalDevVPN and tap Connect.</p>
+      </div>
+      <button id="check" class="text-button" type="button">↻ &nbsp; Check again</button>
+    </section>
+
+    <button id="install" class="primary" type="button" disabled>Install SideNeko</button>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <section id="run" class="network" hidden aria-label="Installation progress">
+      <p id="stage" role="status"></p>
+      <progress id="progress" max="100" hidden></progress>
+      <ol id="steps"></ol>
+      <button id="cancel" class="text-button" type="button">Cancel installation</button>
+    </section>
+    <section id="result" class="network" role="status" hidden></section>
+
+    <footer>SideNeko v1.1 · by Thanking157<br>Powered by siboot &amp; BariStore</footer>
+  </main>
+  <dialog id="prompt" aria-labelledby="prompt-title">
+    <h2 id="prompt-title"></h2>
+    <div id="prompt-content"></div>
+  </dialog>
+  <div class="pip" aria-hidden="true">
+    <canvas id="pair-canvas" width="640" height="360"></canvas>
+    <video id="pair-video" muted playsinline webkit-playsinline autopictureinpicture></video>
+  </div>
+</body>
+</html>

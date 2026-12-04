@@ -45,3 +45,26 @@ is not a malware verdict.
 Never put an Apple Account, password, 2FA code, private key, certificate,
 provisioning profile, pairing record or Anisette value into an issue,
 screenshot or manually copied log.
+
+## v1.1 a-Shell bootstrap
+
+The GitHub Pages site displays the install instructions. The credential
+forms run only on the device in a-Shell's embedded web view. The Python
+server listens on `127.0.0.1` and checks the Host, a random 128-bit path
+key, the Origin of POSTs and the JSON content type. It serves only local
+assets with a restrictive Content Security Policy and no-store responses.
+
+Passwords and verification codes are transient process data. Apple sign-in
+uses SRP. Public Anisette services receive the device-authentication data
+needed for the Apple workflow, such as the provisioning exchange and
+connection IP. The bootstrap stores Apple's returned sign-in material,
+pairing record and signing key in its private a-Shell state folder
+`~/Documents/.sideneko`, with restrictive permissions. Bootstrap state
+uses filesystem protection. The native app's separate Keychain behavior
+is described above. Diagnostic output includes event counts only.
+
+The install script validates the downloaded ZIP before import. The launcher
+checks it again on each start. The IPA's digest is read from SideNeko's own
+GitHub manifest, compared against the downloaded or cached bytes before
+signing, and pinned to the corresponding tag. These hashes detect content
+mismatch and rely on the integrity of SideNeko's GitHub repository.
