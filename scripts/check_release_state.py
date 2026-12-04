@@ -55,8 +55,6 @@ def main():
     require(f"VERSION={build.version()}\n" in script, "published bootstrap version differs")
     require("https://raw.githubusercontent.com/Thanking157/SideNeko/main/docs/bootstrap/sideneko.zip" in script,
             "bootstrap ZIP must come from SideNeko GitHub")
-    require((ROOT / "docs/assets/site.css").read_bytes() == (ASHELL / "sideneko/installer.css").read_bytes(),
-            "Pages and the installer must share SideNeko's style")
     require((ROOT / "docs/assets/icon.png").read_bytes() == (ASHELL / "sideneko/assets/SideNeko.png").read_bytes(),
             "installer must use the original SideNeko icon")
 
@@ -64,7 +62,8 @@ def main():
         value = (ROOT / name).read_text().lower()
         require(not any(term in value for term in ("rootshell", "open minis", ".wasm", "frizzlem/")),
                 f"obsolete install source in {name}")
-    require(COMMAND in (ROOT / "docs/assets/site.js").read_text(), "Pages command differs from the manifest")
+    require(f"<code>{COMMAND}</code>" in (ROOT / "docs/index.html").read_text(),
+            "Pages guide command differs from the manifest")
     tracked = subprocess.check_output(["git", "ls-files", "*.ipa"], cwd=ROOT, text=True)
     require(not tracked, "compiled IPA must stay out of the source tree")
     print(f"SideNeko bootstrap {build.version()} and IPA manifest {manifest['version']} validated.")

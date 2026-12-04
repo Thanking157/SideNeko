@@ -1,38 +1,59 @@
-"use strict";
+const root = document.documentElement;
+const themeButton = document.querySelector("#theme-toggle");
+const savedTheme = localStorage.getItem("sideneko-theme");
+const preferredDark = matchMedia("(prefers-color-scheme: dark)").matches;
 
-const command = "curl -fsSL https://thanking157.github.io/SideNeko/bootstrap.sh | sh";
-const field = document.getElementById("command");
-const status = document.getElementById("status");
-
-async function showRelease() {
-  try {
-    const response = await fetch("release.json", { cache: "no-store" });
-    if (!response.ok) throw new Error();
-    const release = await response.json();
-    if (release.available !== true || release.bootstrapCommand !== command) {
-      status.textContent = "目前沒有可安裝的 SideNeko 版本。";
-      return;
-    }
-    field.value = command;
-    document.getElementById("install").hidden = false;
-    document.getElementById("guide").hidden = false;
-    status.hidden = true;
-    if (location.hash === "#guide") document.getElementById("guide").scrollIntoView();
-  } catch {
-    status.textContent = "無法讀取發布資訊。請重新整理網頁。";
-  }
+function applyTheme(theme) {
+  root.dataset.theme = theme;
+  themeButton.textContent = theme === "dark" ? "☀️" : "🌙";
+  themeButton.setAttribute("aria-label", theme === "dark" ? "切換淺色模式" : "切換深色模式");
 }
 
-document.getElementById("copy").addEventListener("click", async () => {
-  const feedback = document.getElementById("copy-status");
-  try {
-    await navigator.clipboard.writeText(field.value);
-    feedback.textContent = "已複製。";
-  } catch {
-    field.focus();
-    field.select();
-    feedback.textContent = "請手動複製已選取的指令。";
-  }
+applyTheme(savedTheme || (preferredDark ? "dark" : "light"));
+themeButton.addEventListener("click", () => {
+  const next = root.dataset.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("sideneko-theme", next);
+  applyTheme(next);
 });
 
-showRelease();
+document.querySelectorAll("#guide code").forEach((code) => {
+  const wrapper = document.createElement("div");
+  wrapper.className = "code-block";
+  code.parentNode.insertBefore(wrapper, code);
+  wrapper.appendChild(code);
+
+  const copyButton = document.createElement("button");
+  copyButton.type = "button";
+  copyButton.className = "copy-button";
+  copyButton.textContent = "複製";
+  copyButton.setAttribute("aria-label", "複製這段指令");
+  copyButton.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(code.innerText);
+      copyButton.textContent = "已複製 w";
+    } catch {
+      copyButton.textContent = "請長按複製";
+    }
+    setTimeout(() => { copyButton.textContent = "複製"; }, 1800);
+  });
+  wrapper.appendChild(copyButton);
+});
+
+const statusElement = document.querySelector("#release-status");
+const installButton = document.querySelector("#install-button");
+fetch("release.json", { cache: "no-store" })
+  .then((response) => response.ok ? response.json() : Promise.reject())
+  .then((release) => {
+    if (release.available && release.installURL) {
+      installButton.href = release.installURL;
+      installButton.textContent = `開始安裝 SideNeko ${release.version}`;
+      statusElement.textContent = `目前可透過 a-Shell 簽署並安裝 SideNeko ${release.version} w`;
+    } else {
+      installButton.textContent = "查看安裝流程";
+      statusElement.textContent = "目前可先看原始碼與安裝流程 awa";
+    }
+  })
+  .catch(() => {
+    installButton.textContent = "查看安裝流程";
+    statusElement.textContent = "版本狀態暫時讀不到 @@";
+  });
