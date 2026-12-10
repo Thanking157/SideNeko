@@ -12,14 +12,15 @@ import json
 import os
 import queue
 import socket
+import struct
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 from .. import state
 from ..log import line as log, stage
-from ..pairing import netinfo
+from ..pairing import mdns, netinfo
 from . import rppairing, tls_psk, xpc
 from .tcp import Reassembler, Stack, TcpError
 
@@ -142,12 +143,17 @@ def knock(host, port, answer):
     except OSError:
         return SILENT
     try:
-        s.sendall(rppairing.frame({"message": {"plain": {"_0": {"request": {"_0": {"handshake": {"_0": {
-            "hostOptions": {"attemptPairVerify": True}, "wireProtocolVersion": rppairing.WIRE_VERSION}}}}}}},
-            "originatedBy": "host", "sequenceNumber": 0}))
+        if s.getsockname()[1] == port:
+            return CLOSED
         s.settimeout(answer)
-        return ANSWERED if rppairing.read_exact(s, 9) == b"RPPairing" else CLOSED
-    except (OSError, rppairing.VerifyError):
+        s.sendall(rppairing.frame({"message": {"plain": {"_0": rppairing.handshake()}},
+                                  "originatedBy": "host", "sequenceNumber": 0}))
+        header = rppairing.read_exact(s, 11)
+        if header[:9] != b"RPPairing":
+            return CLOSED
+        reply = json.loads(rppairing.read_exact(s, int.from_bytes(header[9:], "big")))
+        return ANSWERED if rppairing.answers_handshake(reply) else CLOSED
+    except (OSError, ValueError, rppairing.VerifyError):
         return CLOSED
     finally:
         s.close()
@@ -159,6 +165,55 @@ def _saved_port():
         return p if p != PAIRING_PORT and 0 < p < 65536 else None
     except ValueError:
         return None
+
+
+def advertised_ports():
+    """Ask this device's mDNS responder for its Remote Pairing service."""
+    wifi = netinfo.discover().get("wifi")
+    if not wifi:
+        return []
+    service = "_remotepairing._tcp.local"
+    ports = set()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        def ask(name, kind):
+            packet = mdns.header(0, flags=0, questions=1) + mdns.name(name) + struct.pack(">HH", kind, 1)
+            sock.sendto(packet, (wifi["addr"], mdns.PORT))
+
+        try:
+            sock.bind(("0.0.0.0", 0))
+            ask(service, mdns.PTR)
+            asked = set()
+            deadline = time.monotonic() + 2
+            while (remaining := deadline - time.monotonic()) > 0:
+                sock.settimeout(remaining)
+                packet, source = sock.recvfrom(9000)
+                if source[0] != wifi["addr"]:
+                    continue
+                try:
+                    _, _, records = mdns.parse(packet)
+                except (ValueError, struct.error, IndexError):
+                    continue
+                for _, owner, kind, _, _, data, target in records:
+                    owner = owner.lower()
+                    if kind == mdns.PTR and owner == service and target and target not in asked:
+                        asked.add(target)
+                        ask(target, mdns.SRV)
+                    if kind == mdns.SRV and owner.endswith("." + service) and len(data) >= 6:
+                        port = struct.unpack_from(">H", data, 4)[0]
+                        if port:
+                            ports.add(port)
+                if ports:
+                    break
+        except OSError:
+            stage("配對服務探索：未收到本機公告")
+    return sorted(ports)
+
+
+def _save_port(port):
+    try:
+        state.write_private(state.path("device-port"), str(port))
+    except OSError:
+        stage("配對服務探索：無法儲存連接埠")
 
 
 def endpoint():
@@ -173,31 +228,46 @@ def endpoint():
     first = [p for p in (_saved_port(), PAIRING_PORT) if p]
     for port in first:
         k = knock(LOOPBACK, port, 5)
+        stage("配對服務探索：%d %s" % (port, {
+            ANSWERED: "握手驗證通過", CLOSED: "拒絕或回應不符", SILENT: "沒有回應"
+        }[k]))
         if k == ANSWERED:
             return LOOPBACK, port
-        if k == SILENT:
-            raise NoRoute(NO_ROUTE)
         log("device: port %d refused" % port)
+    for port in advertised_ports()[:4]:
+        if port not in first:
+            first.append(port)
+            if knock(LOOPBACK, port, 2) == ANSWERED:
+                stage("配對服務探索：本機公告的連接埠已通過握手驗證")
+                _save_port(port)
+                return LOOPBACK, port
+    stage("配對服務探索：檢查本機動態連接埠")
+    if netinfo.mobile_only():
+        raise NoRoute("行動網路下無法建立新通道。請先開啟飛航模式並保持 LocalDevVPN 連線。")
     log("device: %d is not the pairing service; knocking on the other dynamic ports" % PAIRING_PORT)
     started = time.monotonic()
     ports = [p for p in range(PAIRING_PORT + 1, 65536) if p != 62078 and p not in first]
     with ThreadPoolExecutor(32) as pool:
-        for at in range(0, len(ports), 32):
-            if time.monotonic() - started > 90:
-                break
-            chunk = ports[at:at + 32]
-            results = list(pool.map(lambda p: (p, knock(LOOPBACK, p, 0.3)), chunk))
-            found = next((p for p, k in results if k == ANSWERED), None)
-            if found:
-                log("device: the pairing service answers on %d" % found)
-                try:
-                    state.write_private(state.path("device-port"), str(found))
-                except OSError:
-                    pass
-                return LOOPBACK, found
-            if all(k == SILENT for _, k in results):
-                raise NoRoute(NO_ROUTE)
-    raise OpenError("The device does not answer through LocalDevVPN: restart the device and try again.")
+        pending = set()
+        candidates = iter(ports)
+
+        def submit():
+            port = next(candidates, None)
+            if port is not None:
+                pending.add(pool.submit(lambda p: (p, knock(LOOPBACK, p, 0.3)), port))
+
+        for _ in range(32):
+            submit()
+        while pending and time.monotonic() - started < 75:
+            completed, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for result in completed:
+                port, outcome = result.result()
+                if outcome == ANSWERED:
+                    _save_port(port)
+                    stage("配對服務探索：已驗證動態連接埠")
+                    return LOOPBACK, port
+                submit()
+    raise OpenError("找不到裝置的配對服務。請重新連線 LocalDevVPN，再試一次。")
 
 
 class Tunnel:
@@ -211,8 +281,10 @@ class Tunnel:
         try:
             self.control = rppairing.Control.open(host, pairing_port, record)
         except rppairing.NotPaired:
+            stage("裝置連線：裝置拒絕既有配對")
             raise NotPaired()
         except rppairing.VerifyError as e:
+            stage("裝置連線：配對驗證失敗")
             if "LocalDevVPN" in str(e):
                 log("device: %s" % e)
                 raise NoRoute(NO_ROUTE)
@@ -230,9 +302,11 @@ class Tunnel:
             self.sock.settimeout(15)
             reader, writer = tls_psk.connect(self.sock, self.control.psk)
         except (OSError, tls_psk.TlsError) as e:
+            stage("裝置連線：TLS-PSK 握手中斷")
             self.close()
             raise OpenError("tunnel port %d: %s" % (port, e))
         log("device: TLS-PSK tunnel up on port %d" % port)
+        stage("裝置連線：TLS-PSK 已完成，等待通道參數")
         try:
             request = json.dumps({"mtu": 16000, "type": "clientHandshakeRequest"}, separators=(",", ":")).encode()
             writer.write(b"CDTunnel" + len(request).to_bytes(2, "big") + request)
@@ -247,6 +321,7 @@ class Tunnel:
                         info, rest = json.loads(got[10:10 + n]), got[10 + n:]
                         break
         except (OSError, OpenError, tls_psk.TlsError, ValueError) as e:
+            stage("裝置連線：未取得有效通道參數")
             self.close()
             raise OpenError("CDTunnel: %s" % e)
 
@@ -338,6 +413,7 @@ class Session:
             finally:
                 rsd.close()
         except (TcpError, xpc.XpcError, TimeoutError) as e:
+            stage("裝置連線：RSD 交握失敗")
             self.close()
             raise OpenError("RSD: %s" % e)
         udid = self.properties.get("UniqueDeviceID")

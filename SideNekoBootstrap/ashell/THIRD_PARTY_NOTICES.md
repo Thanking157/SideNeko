@@ -14,6 +14,11 @@ Apple sign-in and code signing libraries. Attribution for shared implementation
 ideas and code originating in [SideInstaller by FrizzleM](https://github.com/FrizzleM/SideInstaller)
 is retained in `SIDEINSTALLER-LICENSE.md`.
 
+The Remote Pairing response validation and local mDNS discovery in this
+revision were adapted from BariStore at
+`be000f8d6f81f7d0b6681bb3a52b029f1ec20e0f`. Cellular-interface detection
+was adapted from siboot at `c4c475c2ca5fb92c6e9e6bbe7ef9dd09cad34e12`.
+
 ## BariStore
 
 Most of this program's engine is [BariStore](https://github.com/barismd/BariStore)'s

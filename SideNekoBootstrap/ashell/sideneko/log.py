@@ -3,7 +3,7 @@ import collections
 import time
 
 _counts = collections.Counter()
-_stages = collections.deque(maxlen=40)
+_stages = collections.deque(maxlen=500)
 _started = time.monotonic()
 _categories = frozenset(("apple", "app", "device", "install", "pair", "portal", "sign", "web"))
 

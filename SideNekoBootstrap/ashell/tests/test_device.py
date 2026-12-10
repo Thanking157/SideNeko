@@ -18,6 +18,7 @@ import threading
 import time
 import unittest
 import uuid
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -26,6 +27,22 @@ import mock_pairing_device  # noqa: E402
 from sideneko import crypto  # noqa: E402
 from sideneko.device import jit, rppairing, session, tls_psk, xpc  # noqa: E402
 from sideneko.pairing import identity, tlv8  # noqa: E402
+
+
+class PairingDiscovery(unittest.TestCase):
+    def test_rejects_reflected_host_request(self):
+        reflected = {"message": {"plain": {"_0": rppairing.handshake()}}}
+        self.assertFalse(rppairing.answers_handshake(reflected))
+
+    def test_validates_advertised_port_even_if_cached_port_is_silent(self):
+        with patch.object(session, "override_endpoint", return_value=None), \
+             patch.object(session, "_saved_port", return_value=50015), \
+             patch.object(session, "advertised_ports", return_value=[51234]), \
+             patch.object(session, "knock", side_effect=[session.SILENT, session.CLOSED, session.ANSWERED]) as knock, \
+             patch.object(session, "_save_port") as save:
+            self.assertEqual(session.endpoint(), (session.LOOPBACK, 51234))
+        self.assertEqual(knock.call_args.args[1], 51234)
+        save.assert_called_once_with(51234)
 
 
 class Xpc(unittest.TestCase):

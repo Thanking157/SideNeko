@@ -59,6 +59,7 @@ def _bounded(f, secs, why, cleanup=None):
     t.start()
     t.join(secs)
     if t.is_alive():
+        stage("連線操作：超過等待上限")
         with lock:
             expired = True
             value = out.pop("value", None)

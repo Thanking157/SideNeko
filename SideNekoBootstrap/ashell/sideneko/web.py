@@ -7,7 +7,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import app as app_mod
-from .log import line as log
+from .log import line as log, summary
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
        "img-src 'self'; media-src blob: mediastream:; base-uri 'none'; form-action 'none'; "
@@ -109,6 +109,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, pkgutil.get_data(__package__, name), mime)
         if route == "/api/state":
             return self._json(app.snapshot())
+        if route == "/api/diagnostics":
+            return self._send(200, summary(), "text/plain; charset=utf-8")
         if route == "/api/ping":
             return self._json({"sideneko": True})
         self._send(404)

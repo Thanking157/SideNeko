@@ -73,6 +73,18 @@ def _link_local(addr):
     return addr.startswith("169.254.") or addr.startswith("127.")
 
 
+def mobile_only():
+    interfaces = parse_ifconfig(run_ifconfig()[0])
+    wifi = any(item["name"].startswith("en") and
+               any(not _link_local(entry["addr"]) for entry in item["inet"])
+               for item in interfaces)
+    mobile = any(item["name"].startswith("pdp_ip") and "UP" in item["flags"] and
+                 (item["inet"] or any(not address.lower().startswith("fe80:")
+                                      for address in item["inet6"]))
+                 for item in interfaces)
+    return mobile and not wifi
+
+
 def _broadcast(addr, mask):
     try:
         a = int.from_bytes(socket.inet_aton(addr), "big")

@@ -1,11 +1,11 @@
 {
   "available": true,
   "channel": "stable",
-  "version": "v1.1.2",
+  "version": "v1.1.3",
   "installURL": "https://thanking157.github.io/SideNeko/#guide",
   "bootstrapCommand": "curl -fsSL https://thanking157.github.io/SideNeko/bootstrap.sh | sh",
-  "downloadURL": "https://github.com/Thanking157/SideNeko/releases/download/v1.1.2/SideNeko.ipa",
-  "sha256": "b67076b48971ca5f244a706ed89017f591b85c416e37a61ea29b280f3e7fbeae",
+  "downloadURL": "https://github.com/Thanking157/SideNeko/releases/download/v1.1.3/SideNeko.ipa",
+  "sha256": "22b1d2d201beb241868f4f081f7bb14c17cf1585231983569b822b9b4bb0d6eb",
   "minimumOS": "27.0",
   "updatedAt": "2026-12-10"
 }

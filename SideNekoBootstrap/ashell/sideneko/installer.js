@@ -270,5 +270,26 @@ byId("install").addEventListener("click", () => action("install"));
 byId("install-mobile").addEventListener("click", () => action("install-mobile"));
 byId("check").addEventListener("click", check);
 byId("cancel").addEventListener("click", () => action("cancel"));
+byId("copy-log").addEventListener("click", async () => {
+  const field = byId("diagnostics");
+  const status = byId("log-status");
+  try {
+    const response = await fetch("api/diagnostics", { cache: "no-store" });
+    if (!response.ok) throw new Error();
+    field.value = await response.text() || "目前沒有除錯紀錄。";
+  } catch {
+    status.textContent = "無法讀取除錯紀錄，請重試。";
+    return;
+  }
+  field.focus();
+  field.select();
+  try {
+    if (document.execCommand("copy")) {
+      status.textContent = "已複製。";
+      return;
+    }
+  } catch {}
+  status.textContent = "請長按文字手動複製。";
+});
 document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
 poll();

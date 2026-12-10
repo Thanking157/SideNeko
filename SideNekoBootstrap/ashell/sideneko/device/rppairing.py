@@ -24,6 +24,16 @@ class VerifyError(Exception):
     pass
 
 
+def handshake():
+    return {"request": {"_0": {"handshake": {"_0": {
+        "hostOptions": {"attemptPairVerify": True}, "wireProtocolVersion": WIRE_VERSION}}}}}
+
+
+def answers_handshake(reply):
+    return isinstance(_at(reply, "message", "plain", "_0", "response", "_1",
+                          "handshake", "_0"), dict)
+
+
 def frame(envelope):
     body = json.dumps(envelope, separators=(",", ":"), sort_keys=True).encode()
     return b"RPPairing" + len(body).to_bytes(2, "big") + body
@@ -109,9 +119,10 @@ class Control:
         sock.settimeout(30)
         c = cls(sock)
         try:
-            c._send_plain({"request": {"_0": {"handshake": {"_0": {
-                "hostOptions": {"attemptPairVerify": True}, "wireProtocolVersion": WIRE_VERSION}}}}})
+            c._send_plain(handshake())
             reply = c._recv()
+            if not answers_handshake(reply):
+                raise VerifyError("invalid Remote Pairing handshake response")
             c.peer_info = _at(reply, "message", "plain", "_0", "response", "_1", "handshake", "_0", "peerDeviceInfo")
             c._verify(record)
         except BaseException:
