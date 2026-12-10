@@ -14,9 +14,9 @@ from .sign import bundle, p12
 STEPS = ("network", "pair", "connect", "signin", "download", "sign", "install", "finish")
 PENDING, ACTIVE, WAITING, DONE, FAILED = "pending", "active", "waiting", "done", "failed"
 
-DEVMODE_OFF = "Developer Mode is off."
+DEVMODE_OFF = "開發者模式尚未開啟。"
 NO_DEVICE = "This device is not paired yet."
-BUSY = "sideneko is busy. Try again when it’s done."
+BUSY = "SideNeko 正在處理另一項操作，請稍後再試。"
 
 
 class Failure(Exception):
@@ -67,7 +67,7 @@ def words(e):
     if isinstance(e, known):
         return str(e) or type(e).__name__
     log("app: unexpected error")
-    return "SideNeko encountered an unexpected error."
+    return "SideNeko 遇到未預期的錯誤。"
 
 
 BOOT = os.urandom(6).hex()
@@ -92,20 +92,23 @@ def sign_failure(e):
     """A signing failure, with SideInstaller's guide for it when there's one."""
     m = str(e).lower()
     if "app id" in m and ("all 10" in m or "no app id left" in m):
-        guide = {"title": "Out of App IDs", "action": None, "steps": [
-            "A free Apple ID gets 10 App IDs a week, one per app.", "Wait for one to expire, or use another Apple ID."]}
+        guide = {"title": "App ID 名額已用完", "action": None, "steps": [
+            "免費 Apple 帳號每週最多可註冊 10 個 App ID，每個 App 使用一個。", "請等其中一個 App ID 到期，或使用另一個 Apple 帳號。"]}
     elif "1102" in m:
-        guide = {"title": "Apple won't sign for this Apple ID", "action": None, "steps": [
-            "Apple's developer services aren't available to this Apple ID.", "Use another Apple ID."]}
+        guide = {"title": "Apple 不允許此帳號簽署", "action": None, "steps": [
+            "這個 Apple 帳號無法使用開發者服務。", "請使用另一個 Apple 帳號。"]}
     elif "2160" in m:
-        guide = {"title": "Verify the Apple ID's email", "action": None, "steps": [
-            "Verify your email at account.apple.com.", "Then install again."]}
-    elif "register this iphone" in m or "8220" in m:
-        guide = {"title": "Apple wouldn't register this iPhone", "action": None, "steps": [
-            "A team can register 100 devices a year.", "Try again later, or use another Apple ID."]}
+        guide = {"title": "驗證 Apple 帳號的電子郵件", "action": None, "steps": [
+            "請到 account.apple.com 驗證電子郵件。", "驗證後再安裝一次。"]}
+    elif "register this iphone" in m or "註冊這台 iphone" in m or "8220" in m:
+        guide = {"title": "Apple 無法註冊這台 iPhone", "action": None, "steps": [
+            "每個團隊每年最多可註冊 100 台裝置。", "請稍後再試，或使用另一個 Apple 帳號。"]}
     else:
         guide = None
-    return Failure(str(e), guide)
+    if isinstance(e, install.InstallError):
+        return Failure(str(e), guide)
+    log("sign: %s" % e)
+    return Failure("簽署失敗。請依畫面提示處理，或在 a-Shell 輸入 log 查看診斷摘要。", guide)
 
 def saved_team():
     """The team saved for the signed-in Apple ID: (id, name, free or None)."""
@@ -145,8 +148,8 @@ class App:
     def _run():
         return {"running": False, "steps": [
             {"key": k, "title": t, "state": PENDING} for k, t in zip(STEPS, (
-                "Connect LocalDevVPN", "Pair this device", "Open the device link", "Sign in to Apple",
-                "Verify SideNeko IPA", "Sign SideNeko", "Install SideNeko", "Finish setup"))
+                "連接 LocalDevVPN", "配對這台裝置", "建立本機連線", "登入 Apple 帳號",
+                "驗證 SideNeko IPA", "簽署 SideNeko", "安裝 SideNeko", "完成設定"))
         ], "status": "", "progress": None, "error": "", "guide": None, "done": None}
 
     def snapshot(self):
@@ -332,13 +335,13 @@ class App:
         """A new pairing: announced to Settings, the code shown when it asks
         (on the page, and in the Picture in Picture that keeps a-Shell
         running behind Settings)."""
-        go = self.ask("pairing", "Pair this iPhone", button="Start pairing", steps=[
-            "Tap Start pairing, then open Settings › Privacy & Security › Developer Mode.",
-            "Tap Pair with SideNeko at the bottom.",
-            "Enter your passcode, then sideneko's code.",
-            "Come back to %s." % ashell.app_name()], notes=[
-            "No Developer Mode in Settings? It appears once pairing starts.",
-            "A Picture in Picture keeps sideneko running while you're in Settings, and shows the code."]) is True
+        go = self.ask("pairing", "配對這台 iPhone", button="開始配對", steps=[
+            "點「開始配對」，再開啟「設定 › 隱私權與安全性 › 開發者模式」。",
+            "點最下方的「與 SideNeko 配對」（Pair with SideNeko）。",
+            "輸入裝置解鎖密碼，再輸入 SideNeko 顯示的配對碼。",
+            "回到 %s。" % ashell.app_name()], notes=[
+            "若找不到開發者模式，請先開始配對，再回到「設定」查看。",
+            "子母畫面會在你操作「設定」時讓安裝器繼續執行，並顯示配對碼。"]) is True
         if not go:
             raise Cancelled("Pairing cancelled.")
 
@@ -347,23 +350,26 @@ class App:
             if kind == "waiting":
                 with self.lock:
                     self.i["pairing"] = {"code": None}
-                self.show("Waiting for Settings")
+                self.show("正在等待「設定」回應")
             elif kind == "code":
                 code, attempt = value
                 with self.lock:
                     self.i["pairing"] = {"code": code}
-                self.show("Enter the new code in Settings" if attempt > 1 else "Enter the code in Settings")
+                self.show("請在「設定」輸入新的配對碼" if attempt > 1 else "請在「設定」輸入配對碼")
             elif kind == "wrong":
                 with self.lock:
                     self.i["pairing"] = {"code": None}
-                self.show("Wrong code. Tap Pair with SideNeko again for a new one (%d tries left)." % value)
+                self.show("配對碼不正確。請再點一次「與 SideNeko 配對」取得新配對碼（還能試 %d 次）。" % value)
             elif kind == "paired":
-                self.show("Device paired")
+                self.show("裝置已配對")
 
         try:
             record = flow.run(on_event, getattr(self.local, "cancel", None))
         except flow.Failed as e:
-            raise Cancelled(str(e)) if str(e) == flow.CANCELLED else Failure(str(e))
+            if str(e) == flow.CANCELLED:
+                raise Cancelled("已取消配對。") from e
+            log("pair: %s" % e)
+            raise Failure("配對失敗。請確認本機網路權限、開發者模式和配對碼，再試一次。") from e
         finally:
             with self.lock:
                 self.i["pairing"] = None
@@ -381,36 +387,39 @@ class App:
                 return self.apple_pair
             saved = gsa.Account.load()
             if saved is not None:
-                self.status("Signing in with the saved sign-in")
+                self.status("正在使用已儲存的登入資料")
                 try:
                     self.apple_pair = gsa.resume()
                     return self.apple_pair
                 except Exception as e:
                     log("apple: the saved sign-in didn't work (%s); asking for the password" % e)
-            answer = self.ask("signin", "Sign in with your Apple Account",
-                              "Sign-in uses Apple and a third-party Anisette service for device authentication. "
-                              "Your password and verification code are kept in memory only.",
+            answer = self.ask("signin", "登入你的 Apple 帳號",
+                              "登入會使用 Apple 與第三方 Anisette 服務來驗證裝置。"
+                              "密碼與驗證碼只會暫存在記憶體。",
                               email=saved.email if saved else "")
             if not isinstance(answer, dict):
-                raise Cancelled("Sign-in cancelled.")
+                raise Cancelled("已取消登入。")
             email = str(answer.get("email") or "").strip().lower()
             password = str(answer.get("password") or "")
             if not email or not password:
-                raise Cancelled("Sign-in cancelled.")
+                raise Cancelled("已取消登入。")
 
             def ask_code(prompt):
-                v = self.ask("code", "Verification code", prompt.message,
+                v = self.ask("code", "驗證碼", prompt.message,
                              ["%s\t%s" % (value, label) for value, label in prompt.options])
                 return v if isinstance(v, str) else None
 
             try:
                 gs, account = gsa.login(email, password, ask_code, self.status, http.Client(timeout=60, user_agent="SideNeko/" + VERSION))
             except gsa.Cancelled:
-                raise Cancelled("Sign-in cancelled.")
+                raise Cancelled("已取消登入。")
+            except gsa.LoginError as error:
+                log("apple: %s" % error)
+                raise Failure("Apple 帳號登入失敗。請確認帳號、密碼及驗證碼，或稍後再試。") from error
             try:
                 account.save()
             except OSError as e:
-                raise Failure("Signed in, but the sign-in couldn't be kept: %s" % e)
+                raise Failure("登入成功，但無法儲存登入資料。（%s）" % e)
             self.apple_pair = (gs, account)
             return self.apple_pair
 
@@ -420,17 +429,17 @@ class App:
     def team(self, apple):
         """The team that signs: saved, or asked once when Apple lists several."""
         saved = saved_team()
-        self.status("Reading your developer teams")
+        self.status("正在讀取你的開發者團隊")
         teams = self.portal(apple).teams()
         if not teams:
-            raise Failure("This Apple ID has no developer team.")
+            raise Failure("這個 Apple 帳號沒有開發者團隊。")
         team = teams[0]
         matching = next((item for item in teams if saved and item.id == saved[0]), None)
         if matching:
             team = matching
         elif len(teams) > 1:
-            labels = ["%s · %s (%s)" % ("Free" if t.free else "Paid", t.name, t.id) for t in teams]
-            pick = self.choose("Which team signs?", "Free teams' apps last 7 days, paid teams' a year.", labels)
+            labels = ["%s · %s (%s)" % ("免費" if t.free else "付費", t.name, t.id) for t in teams]
+            pick = self.choose("要用哪個團隊簽署？", "免費團隊簽署的 App 有效期為 7 天，付費團隊通常為一年。", labels)
             if pick not in labels:
                 raise Cancelled("Cancelled.")
             team = teams[labels.index(pick)]
@@ -482,7 +491,11 @@ class App:
                 except Failure as e:
                     done, error, guide = None, str(e), e.guide
                 except Exception as e:
-                    done, error, guide = None, words(e), None
+                    log("install: %s" % words(e))
+                    error = str(e) if isinstance(e, catalog.CatalogError) else (
+                        "安裝遇到錯誤。請檢查網路後再試一次，也可在 a-Shell 輸入 log 查看診斷摘要。"
+                    )
+                    done, guide = None, None
                 with self.lock:
                     if self.job != number or cancel.is_set():
                         log("install: ended after its cancel")
@@ -517,7 +530,7 @@ class App:
         if why:
             raise Failure(why)
         self.set_step("network", DONE)
-        self.status("Checking the published SideNeko IPA")
+        self.status("正在檢查已發布的 SideNeko IPA")
         self.set_step("download", ACTIVE)
         ipa = catalog.download(self.progress, self.check_cancel)
         self.check_cancel()
@@ -540,7 +553,7 @@ class App:
                 paired_now = True
             self.set_step("pair", DONE)
             self.set_step("connect", ACTIVE)
-            self.status("Opening the device link")
+            self.status("正在建立本機連線")
             # An iPhone paired just now starts its pairing service then: looked for again a few times.
             last = None
             for attempt in range(3 if paired_now else 1):
@@ -573,17 +586,17 @@ class App:
                 raise Failure(str(last))
             if mobile:
                 raise Failure("無法連接這台裝置。請確認 LocalDevVPN 已連線，或改用 Wi‑Fi。")
-            raise Failure("Couldn't reach this iPhone (%s). Check LocalDevVPN and try again." % last)
+            raise Failure("無法連接這台裝置。請確認 LocalDevVPN 已連線，再重試。（%s）" % last)
         with self.lock:
             devmode, ios = self.i["device"]["devmode"], self.i["device"]["ios"]
         if devmode is False:
-            raise Failure(DEVMODE_OFF, {"title": "Turn on Developer Mode", "action": [
-                "Show Developer Mode in Settings", "devmode_show"], "steps": [
-                "Turn on Settings › Privacy & Security › Developer Mode.",
-                "The iPhone restarts. Unlock it and tap Turn On.",
-                "Type sideneko in %s and install again." % ashell.app_name()]})
+            raise Failure(DEVMODE_OFF, {"title": "開啟開發者模式", "action": [
+                "在「設定」顯示開發者模式", "devmode_show"], "steps": [
+                "請到「設定 › 隱私權與安全性 › 開發者模式」開啟此功能。",
+                "裝置重新啟動後，請解鎖並點「開啟」。",
+                "在 %s 輸入 sideneko 再試一次。" % ashell.app_name()]})
         if ios and int(ios.split(".")[0]) < 27:
-            raise Failure("SideNeko requires iOS or iPadOS 27 or later.")
+            raise Failure("SideNeko 安裝器需要 iOS 或 iPadOS 27 以上。")
         self.set_step("connect", DONE)
         if mobile:
             self.mobile_prompt("請關閉飛航模式，確認行動數據已恢復，再繼續登入與簽署。")
@@ -611,4 +624,4 @@ class App:
             except FileNotFoundError:
                 pass
         self.set_step("finish", DONE)
-        return {"title": "SideNeko 安裝完成。若飛航模式仍開著，請關閉。" if mobile else "SideNeko is installed", "trust": True}
+        return {"title": "SideNeko 安裝完成。若飛航模式仍開著，請關閉。" if mobile else "SideNeko 已安裝", "trust": True}

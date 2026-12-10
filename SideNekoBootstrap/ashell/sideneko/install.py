@@ -11,7 +11,7 @@ from .log import line as log
 from .sign import bundle, codesign
 from types import SimpleNamespace
 
-KEEP_IT = "Don't revoke anything"
+KEEP_IT = "保留所有憑證"
 
 class InstallError(Exception):
     pass
@@ -43,17 +43,17 @@ def certificate(ctx):
         return ctx.portal.certificate(team)
     except portal_mod.PortalError as e:
         if e.code != portal_mod.CERTS_FULL:
-            raise InstallError(str(e))
+            raise InstallError("無法取得簽署憑證，請稍後再試。") from e
     certs = ctx.portal.certificate_list(team)
-    labels = ["Revoke %s%s (…%s)" % (c.name, ", until %s" % date(c.expires) if c.expires else "", c.serial[-6:])
+    labels = ["撤銷 %s%s（…%s）" % (c.name, "，有效至 %s" % date(c.expires) if c.expires else "", c.serial[-6:])
               for c in certs]
-    message = ("Revoke one so sideneko can make its own? Apps signed with it stop opening until they're signed "
-               "again.")
-    pick = ctx.ask("No room for another certificate", message, labels + [KEEP_IT])
+    message = ("是否撤銷一張憑證，讓 SideNeko 建立新憑證？用該憑證簽署的 App 要重新簽署後"
+               "才能開啟。")
+    pick = ctx.ask("簽署憑證名額已滿", message, labels + [KEEP_IT])
     if pick not in labels:
-        raise InstallError("Stopped. Nothing was revoked.")
+        raise InstallError("操作已停止，未撤銷任何憑證。")
     c = certs[labels.index(pick)]
-    ctx.status("Revoking the certificate")
+    ctx.status("正在撤銷憑證")
     log("install: revoking certificate %s (%s)" % (c.serial, c.name))
     ctx.portal.revoke(team, c.serial)
     return ctx.portal.certificate(team)
@@ -61,7 +61,7 @@ def certificate(ctx):
 def shared(ctx):
     """The certificate, this iPhone registered with the team, and the team's
     App IDs, at the same time."""
-    ctx.status("Registering this iPhone and getting the certificate")
+    ctx.status("正在註冊這台 iPhone 並取得簽署憑證")
     team = ctx.team.id
     with ThreadPoolExecutor(3) as pool:
         cert = pool.submit(certificate, ctx)
@@ -70,7 +70,7 @@ def shared(ctx):
         try:
             device.result()
         except portal_mod.PortalError as e:
-            raise InstallError("Apple wouldn't register this iPhone (%s)." % e)
+            raise InstallError("Apple 無法註冊這台 iPhone。（%s）" % e)
         return Shared(cert.result(), app_ids.result())
 
 def new_identifier(original, team):
@@ -109,7 +109,7 @@ def chain(leaf):
                 out.append(r)
                 break
         return out
-    raise InstallError("the certificate Apple issued chains to an Apple CA sideneko doesn't know")
+    raise InstallError("無法辨識 Apple 簽發憑證的憑證授權機構。")
 
 def signed_path():
     """Where a task's signed IPA is written (one task at a time), removed once
@@ -123,10 +123,10 @@ def install(session, prepared, status):
     except (services.ServiceError, OSError, Exception) as e:
         m = str(e).lower()
         if "maximum number of installed apps" in m or "maximum number of apps for free" in m:
-            raise InstallError("A free Apple Account can have 3 apps at once. Delete one, then try again.")
+            raise InstallError("免費 Apple 帳號最多可同時安裝 3 個側載 App。請移除一個後再試。")
         if "applicationverificationfailed" in m:
-            raise InstallError("iOS refused the app's signature (%s). Try again." % e)
-        raise InstallError("iOS wouldn't install the app (%s)." % e)
+            raise InstallError("iOS 拒絕了 App 簽章，請重新簽署後再試。（%s）" % e)
+        raise InstallError("iOS 無法安裝 App。（%s）" % e)
     finally:
         try:
             os.remove(prepared.ipa)
@@ -134,10 +134,10 @@ def install(session, prepared, status):
             pass
 
 def sign(ctx, shared, ipa_path):
-    ipa = bundle.Ipa(ipa_path, lambda n, t: ctx.progress("Reading SideNeko", n * 100 // max(t, 1)))
+    ipa = bundle.Ipa(ipa_path, lambda n, t: ctx.progress("正在讀取 SideNeko", n * 100 // max(t, 1)))
     main = ipa.main_app()
     if main.id != catalog.BUNDLE_ID:
-        raise InstallError("The verified IPA does not contain SideNeko.")
+        raise InstallError("通過驗證的 IPA 不含 SideNeko。")
     team = ctx.team.id
     main_new = new_identifier(main.id, team)
     planned = {}
@@ -145,17 +145,17 @@ def sign(ctx, shared, ipa_path):
         if item.kind == bundle.FRAMEWORK:
             continue
         identifier = main_new if item.dir == main.dir else extension_identifier(item.id, main.id, main_new)
-        ctx.status("Provisioning " + item.name)
+        ctx.status("正在建立描述檔：" + item.name)
         app_id = next((entry for entry in shared.app_ids if entry.identifier == identifier), None)
         if app_id is None:
             if ctx.team.free and len(shared.app_ids) >= portal_mod.FREE_APP_IDS:
-                raise InstallError("This Apple Account has used all its free App IDs for this week.")
+                raise InstallError("這個 Apple 帳號本週的免費 App ID 名額已用完。")
             app_id = ctx.portal.add_app_id(team, identifier, item.name)
             shared.app_ids.append(app_id)
         profile = ctx.portal.profile(team, app_id)
         entitlements = bundle.profile_plist(profile).get("Entitlements")
         if not isinstance(entitlements, dict) or entitlements.get("application-identifier") != team + "." + identifier:
-            raise InstallError("Apple returned a profile for a different app identifier.")
+            raise InstallError("Apple 回傳的描述檔與此 App 識別碼不符。")
         planned[item.dir] = bundle.Signing(identifier, profile, dict(entitlements))
 
     cert = shared.cert
@@ -164,6 +164,6 @@ def sign(ctx, shared, ipa_path):
                                 der.name_value(leaf.subject, "2.5.4.3") or "")
     target = signed_path()
     packing = bundle.sign(ipa, bundle.Plan(identity, planned, {}, []), target,
-                          lambda n, t: ctx.progress("Signing SideNeko", n * 100 // max(t, 1)))
+                          lambda n, t: ctx.progress("正在簽署 SideNeko", n * 100 // max(t, 1)))
     ipa.write(packing)
     return SimpleNamespace(ipa=target)

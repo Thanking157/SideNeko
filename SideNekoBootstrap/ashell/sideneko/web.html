@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>Install SideNeko</title>
+  <title>安裝 SideNeko</title>
   <link rel="stylesheet" href="installer.css">
   <script src="installer.js" defer></script>
 </head>
@@ -14,29 +14,29 @@
       <img src="assets/SideNeko.png" alt="" width="108" height="108">
       <h1>SideNeko</h1>
       <p>Sideloading, the neko way.</p>
-      <p id="tunnel" class="tunnel" aria-live="polite" data-state="checking">Checking tunnel…</p>
+      <p id="tunnel" class="tunnel" aria-live="polite" data-state="checking">正在檢查通道…</p>
     </header>
 
     <section class="network">
       <div id="vpn-help">
-        <h2>Connect LocalDevVPN</h2>
-        <p>Join Wi-Fi, open LocalDevVPN and tap Connect.</p>
+        <h2>連接 LocalDevVPN</h2>
+        <p>使用 Wi‑Fi 安裝時，請先連上 Wi‑Fi，再到 LocalDevVPN 點「Connect（連線）」。</p>
       </div>
-      <button id="check" class="text-button" type="button">↻ &nbsp; Check again</button>
+      <button id="check" class="text-button" type="button">↻ &nbsp; 重新檢查</button>
     </section>
 
-    <button id="install" class="primary" type="button" disabled>Install SideNeko</button>
+    <button id="install" class="primary" type="button" disabled>安裝 SideNeko</button>
     <button id="install-mobile" class="text-button" type="button">使用行動網路安裝（Beta）</button>
     <p id="notice" class="notice" role="status" hidden></p>
-    <section id="run" class="network" hidden aria-label="Installation progress">
+    <section id="run" class="network" hidden aria-label="安裝進度">
       <p id="stage" role="status"></p>
       <progress id="progress" max="100" hidden></progress>
       <ol id="steps"></ol>
-      <button id="cancel" class="text-button" type="button">Cancel installation</button>
+      <button id="cancel" class="text-button" type="button">取消安裝</button>
     </section>
     <section id="result" class="network" role="status" hidden></section>
 
-    <footer>SideNeko · by Thanking157</footer>
+    <footer>SideNeko · 作者 Thanking157</footer>
   </main>
   <dialog id="prompt" aria-labelledby="prompt-title">
     <h2 id="prompt-title"></h2>

@@ -393,7 +393,7 @@ def ways_of(reply):
     for n in listed if isinstance(listed, list) else []:
         if isinstance(n, dict) and isinstance(n.get("id"), int) and n["id"] >= 0:
             shown = n.get("numberWithDialCode") if isinstance(n.get("numberWithDialCode"), str) else \
-                "your trusted number"
+                "你的受信任電話號碼"
             numbers.append((n["id"], shown, n.get("pushMode") == "voice"))
     no_devices = isinstance(reply, dict) and reply.get("noTrustedDevices") is True
     return Ways(numbers, no_devices)
@@ -513,22 +513,22 @@ class CodePrompt:
 
 def prompt(way, ways, hint=None):
     def shown(number):
-        return next((s for i, s, _ in ways.numbers if i == number), "your trusted number")
+        return next((s for i, s, _ in ways.numbers if i == number), "你的受信任電話號碼")
 
     if way == DEVICES:
-        sent = "Enter the code Apple sent to your Apple devices."
+        sent = "請輸入 Apple 傳到受信任裝置的驗證碼。"
     elif way[2]:
-        sent = "Apple is calling %s: enter the code it reads out." % shown(way[1])
+        sent = "Apple 正在撥打 %s，請輸入語音讀出的驗證碼。" % shown(way[1])
     else:
-        sent = "Enter the code Apple texted to %s." % shown(way[1])
+        sent = "請輸入 Apple 傳到 %s 的簡訊驗證碼。" % shown(way[1])
     options = []
     for number, label, calls_only in ways.numbers:
         if not calls_only:
-            options.append(("text:%d" % number, "Text %s" % label))
-        options.append(("call:%d" % number, "Call %s" % label))
+            options.append(("text:%d" % number, "傳簡訊到 %s" % label))
+        options.append(("call:%d" % number, "撥打 %s" % label))
     if not ways.no_devices:
-        options.append(("devices", "Send it to my Apple devices"))
-    options.append(("again", "Send the code again"))
+        options.append(("devices", "傳送到我的 Apple 裝置"))
+    options.append(("again", "重新傳送驗證碼"))
     return CodePrompt("%s %s" % (hint, sent) if hint else sent, options)
 
 
@@ -569,7 +569,7 @@ def second_factor(gs, spd, by_phone, sent, ask):
             if why is not None:
                 if not chosen:
                     raise NoCode(why)
-                hint = "Apple did not send it that way (%s): choose another." % why
+                hint = "Apple 無法透過這個方式傳送驗證碼，請選擇其他方式。（%s）" % why
             send = False
         answer = ask(prompt(way, ways, hint))
         hint = None
@@ -583,9 +583,9 @@ def second_factor(gs, spd, by_phone, sent, ask):
         elif len(a[1]) == 6:
             if check_code(gs, spd, way, a[1]):
                 return
-            hint = "That code was wrong. Try again."
+            hint = "驗證碼不正確，請再試一次。"
         else:
-            hint = "The code has 6 digits."
+            hint = "請輸入六位數驗證碼。"
     raise Other("too many tries for the verification code")
 
 
@@ -715,7 +715,7 @@ def login(email, password, ask, status, store_client):
                 continue
             host = server.removeprefix("https://")
             attempts += 1
-            status("Signing in to Apple" if attempts == 1 else "Signing in to Apple (attempt %d)" % attempts)
+            status("正在登入 Apple 帳號" if attempts == 1 else "正在登入 Apple 帳號（第 %d 次）" % attempts)
             log("gsa: trying %s as %s (%s)" % (host, claim, gs.info["client_info"]))
             try:
                 account = login_on(gs, email, password, ask)

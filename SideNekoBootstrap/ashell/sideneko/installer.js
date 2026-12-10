@@ -51,15 +51,18 @@ async function action(name, args = {}) {
       body: JSON.stringify({ action: name, ...args }),
       cache: "no-store"
     });
-    if (!response.ok) throw new Error("Could not reach the installer. Try again.");
+    if (!response.ok) throw new Error("無法連到安裝器，請再試一次。");
     const data = await response.json();
-    if (!data.ok) throw new Error(data.message || "This prompt is no longer active.");
+    if (!data.ok) throw new Error(data.message || "這個提示已失效，請重新操作。");
   } catch (error) {
-    notice(error.message);
+    const message = error instanceof TypeError || error instanceof SyntaxError
+      ? "無法連到安裝器，請再試一次。"
+      : error.message;
+    notice(message);
     if (prompt.open) {
       const feedback = document.createElement("p");
       feedback.setAttribute("role", "alert");
-      feedback.textContent = error.message;
+      feedback.textContent = message;
       content.append(feedback);
     }
   } finally {
@@ -73,13 +76,13 @@ function drawPairing() {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = "#ffe9ce";
   ctx.font = "bold 32px sans-serif";
-  ctx.fillText("SideNeko · Pair this device", 36, 66);
+  ctx.fillText("SideNeko · 配對這台裝置", 36, 66);
   const code = current?.pairing?.code;
   ctx.font = code ? "bold 88px monospace" : "bold 38px sans-serif";
-  ctx.fillText(code || "Waiting for Settings", 36, 184);
+  ctx.fillText(code || "正在等待「設定」回應", 36, 184);
   ctx.font = "26px sans-serif";
-  ctx.fillText("Privacy & Security › Developer Mode", 36, 260);
-  ctx.fillText("Tap Pair with SideNeko", 36, 303);
+  ctx.fillText("隱私權與安全性 › 開發者模式", 36, 260);
+  ctx.fillText("點「與 SideNeko 配對」", 36, 303);
 }
 
 function startPip() {
@@ -144,21 +147,21 @@ function showQuestion(q) {
   if (q.steps.length) content.append(list(q.steps));
   q.notes.forEach((note) => content.append(node("p", note)));
   if (q.kind === "signin") {
-    const { el, send } = form(content, "Sign in", () => {
+    const { el, send } = form(content, "登入", () => {
       const value = { email: email.value.trim(), password: password.value };
       password.value = "";
       reply(value);
     });
-    const email = field(el, "Apple Account", { type: "email", autocomplete: "off", value: q.email });
-    const password = field(el, "Password", { type: "password", autocomplete: "off" });
+    const email = field(el, "Apple 帳號", { type: "email", autocomplete: "off", value: q.email });
+    const password = field(el, "密碼", { type: "password", autocomplete: "off" });
     el.append(send);
   } else if (q.kind === "code") {
-    const { el, send } = form(content, "Verify", () => {
+    const { el, send } = form(content, "驗證", () => {
       const value = code.value;
       code.value = "";
       reply(value);
     });
-    const code = field(el, "6-digit verification code", {
+    const code = field(el, "六位數驗證碼", {
       type: "text", inputMode: "numeric", pattern: "[0-9]{6}", maxLength: 6, autocomplete: "one-time-code"
     });
     el.append(send);
@@ -169,19 +172,19 @@ function showQuestion(q) {
   } else if (q.kind === "choice") {
     q.options.forEach((option) => content.append(button(option, () => reply(option))));
   } else {
-    content.append(button(q.button || "Continue", () => {
+    content.append(button(q.button || "繼續", () => {
       if (q.kind === "pairing") startPip();
       reply(true);
     }, true));
   }
-  content.append(button(q.kind === "mobile" ? "取消" : "Cancel", () => reply(null)));
+  content.append(button("取消", () => reply(null)));
 }
 
 function render(state) {
   current = state;
   const tunnel = byId("tunnel");
   tunnel.dataset.state = checking || state.vpn === null ? "checking" : state.vpn ? "on" : "off";
-  tunnel.textContent = { checking: "Checking tunnel…", on: "Tunnel connected", off: "Tunnel off" }[tunnel.dataset.state];
+  tunnel.textContent = { checking: "正在檢查通道…", on: "通道已連線", off: "通道未連線" }[tunnel.dataset.state];
   byId("vpn-help").hidden = state.vpn !== false;
   byId("check").disabled = state.busy || checking;
   byId("install").disabled = state.busy || state.vpn !== true;
@@ -200,12 +203,12 @@ function render(state) {
   const result = byId("result");
   result.hidden = !run.error && !run.done;
   if (run.error) {
-    const items = [node("h2", run.guide?.title || "Installation stopped"), node("p", run.error)];
+    const items = [node("h2", run.guide?.title || "安裝已停止"), node("p", run.error)];
     if (run.guide?.steps?.length) items.push(list(run.guide.steps));
     result.replaceChildren(...items);
   } else if (run.done) {
     result.replaceChildren(node("h2", run.done.title), node("p",
-      "For the first install, open Settings › General › VPN & Device Management and trust your Apple Account, then open SideNeko."));
+      "首次安裝後，請到「設定 › 一般 › VPN 與裝置管理」信任你的 Apple 帳號，再開啟 SideNeko。"));
   }
   const key = state.question ? state.boot + ":" + state.question.id
     : state.pairing ? "pair:" + (state.pairing.code || "") : null;
@@ -215,14 +218,14 @@ function render(state) {
     if (state.question) {
       showQuestion(state.question);
     } else if (state.pairing) {
-      byId("prompt-title").textContent = state.pairing.code ? "Enter this code in Settings" : "Waiting for Settings";
+      byId("prompt-title").textContent = state.pairing.code ? "請在「設定」輸入這組配對碼" : "正在等待「設定」回應";
       if (state.pairing.code) {
         const code = node("p", state.pairing.code);
         code.className = "pair-code";
         content.append(code);
       }
-      content.append(node("p", "Open Settings › Privacy & Security › Developer Mode › Pair with SideNeko."),
-        button("Show Picture in Picture", startPip, true), button("Cancel", () => action("cancel")));
+      content.append(node("p", "請開啟「設定 › 隱私權與安全性 › 開發者模式」，再點「與 SideNeko 配對」。"),
+        button("顯示子母畫面", startPip, true), button("取消", () => action("cancel")));
     }
     if (key && !prompt.open) prompt.showModal();
     if (!key && prompt.open) prompt.close();
@@ -236,7 +239,7 @@ async function poll() {
     if (!response.ok) throw new Error();
     render(await response.json());
   } catch {
-    byId("tunnel").textContent = "Reconnecting to a-Shell…";
+    byId("tunnel").textContent = "正在重新連接 a-Shell…";
     byId("tunnel").dataset.state = "checking";
     byId("install").disabled = true;
   }

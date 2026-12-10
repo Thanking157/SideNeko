@@ -52,13 +52,13 @@ curl -fsSL https://thanking157.github.io/SideNeko/bootstrap.sh | sh
 ```
 
 1. 在 LocalDevVPN 點 **Connect**，在 a-Shell 貼上指令並允許本機網路存取。
-2. 在 a-Shell 內的頁面點 **Install SideNeko**。如果顯示 **Tunnel off**，連線後點 **Check again**。
-3. 首次安裝時點 **Start pairing**，開啟「設定 › 隱私權與安全性 › 開發者模式 › Pair with SideNeko」，輸入裝置密碼及子母畫面的配對碼。
+2. 在 a-Shell 內的頁面點 **安裝 SideNeko**。如果顯示 **通道未連線**，連線後點 **重新檢查**。
+3. 首次安裝時點 **開始配對**，開啟「設定 › 隱私權與安全性 › 開發者模式 › 與 SideNeko 配對」，輸入裝置密碼及子母畫面的配對碼。
 4. 回到 a-Shell，依提示登入 Apple 帳號並完成 2FA。保持 a-Shell 在前景直到簽署及安裝完成。
 5. 首次安裝後，在「設定 › 一般 › VPN 與裝置管理」信任自己的 Apple 帳號開發者憑證。
 
 之後輸入 `sideneko` 重新開啟安裝器。更新時先在安裝器的終端機輸入
-`quit`，再執行 `sideneko update`。安裝器目前下載 SideNeko v1.1.0。實機驗證項目見 [測試說明](docs/TESTING.md)。
+`quit`，再執行 `sideneko update`。安裝器目前下載 SideNeko v1.1.1。實機驗證項目見 [測試說明](docs/TESTING.md)。
 
 ### 行動網路模式（Beta）
 

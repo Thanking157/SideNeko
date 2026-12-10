@@ -26,9 +26,9 @@ from .tcp import Reassembler, Stack, TcpError
 LOOPBACK = "10.7.0.1"
 PAIRING_PORT = 49152
 
-NO_WIFI = "Not on Wi-Fi. Join Wi-Fi and try again."
-NO_VPN = "LocalDevVPN is not connected. Open it and tap Connect."
-NO_ROUTE = "No connection to the device. Join Wi-Fi and connect LocalDevVPN."
+NO_WIFI = "尚未連上 Wi‑Fi，請連線後再試。"
+NO_VPN = "LocalDevVPN 尚未連線，請開啟並點「Connect（連線）」。"
+NO_ROUTE = "無法連到裝置。請檢查 Wi‑Fi 與 LocalDevVPN 是否已連線。"
 
 
 class OpenError(Exception):

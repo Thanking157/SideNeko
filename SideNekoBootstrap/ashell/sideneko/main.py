@@ -10,10 +10,10 @@ import threading
 from . import VERSION, ashell, held, state
 from .log import line as log, summary
 
-USAGE = """sideneko          open sideneko
-sideneko update   update sideneko
-sideneko log      show diagnostic counts
-sideneko --version"""
+USAGE = """sideneko          開啟安裝器
+sideneko update   更新安裝器
+sideneko log      顯示診斷摘要
+sideneko --version 顯示版本"""
 
 BOLD, DIM, GREEN, RED, CYAN = "1", "2", "32", "31", "36"
 # Terminal lines are 34 columns at most: the smallest iPhone upright.
@@ -61,15 +61,15 @@ def local_network_first():
         return
     if _ask_local_network(wifi):
         return
-    say(style(BOLD + ";" + CYAN, "Local Network"))
-    lines("Pairing needs it: tap Allow, or turn it on in Settings › Privacy & Security › Local Network.")
+    say(style(BOLD + ";" + CYAN, "本機網路"))
+    lines("配對需要本機網路存取權。請點「允許」，或到「設定 › 隱私權與安全性 › 本機網路」開啟權限。")
     say()
-    say(style(BOLD, "Then press Return."))
+    say(style(BOLD, "完成後按 Return。"))
     read_line()
     if _ask_local_network(wifi):
         log("pair: Local Network allowed")
     else:
-        say(style(RED, "! Still off: pairing can't work."))
+        say(style(RED, "尚未取得本機網路存取權，無法配對。"))
     say()
 
 
@@ -148,7 +148,7 @@ def free_port(saved):
 
 def show_page(url):
     if not ashell.show_page(url):
-        say("Open this address in a browser:")
+        say("請用瀏覽器開啟這個網址：")
         say(url)
 
 
@@ -175,19 +175,19 @@ def main(argv):
         return 0 if command in ("-h", "--help", "help") else 2
     if command == "log":
         text = summary()
-        say(text or "No diagnostics in this session.")
+        say(text or "這次執行沒有診斷資訊。")
         return 0
     running = Running.load()
     there = running if running and running.answers() else None
     if command == "update":
         if there:
-            say(style(BOLD, "SideNeko is running."))
-            say(style(BOLD, "Type quit in its terminal, then run sideneko update again."))
+            say(style(BOLD, "SideNeko 正在執行。"))
+            say(style(BOLD, "請先在終端機輸入 quit，再執行 sideneko update。"))
             show_page(there.url())
             return 0
         return update()
     if there:
-        say(style(BOLD, "sideneko is running already."))
+        say(style(BOLD, "SideNeko 已在執行。"))
         show_page(there.url())
         return 0
     return serve(running)
@@ -201,10 +201,10 @@ def update():
         say(style(RED, "! %s" % e))
         return 1
     if version is None:
-        say("sideneko %s is the newest." % VERSION)
+        say("SideNeko %s 已是最新版本。" % VERSION)
     else:
-        say(style(GREEN, "✓") + " " + style(BOLD, "Updated to %s." % version))
-        say("Type sideneko to open it.")
+        say(style(GREEN, "✓") + " " + style(BOLD, "已更新至 %s。" % version))
+        say("輸入 sideneko 即可開啟。")
     return 0
 
 
@@ -232,13 +232,13 @@ def serve(saved):
     try:
         server.start()
     except OSError as e:
-        say("sideneko can't serve its page on port %d: %s" % (port, e))
+        say("無法在連接埠 %d 開啟安裝器頁面。（%s）" % (port, e))
         return 1
     running.save()
     threading.Thread(target=server.watch, daemon=True, name="watch").start()
     show_page(running.url())
-    say(style(GREEN, "▶") + " " + style(BOLD, "SideNeko runs in this window."))
-    say(style(DIM, "Type quit to close it, or log for diagnostic counts."))
+    say(style(GREEN, "▶") + " " + style(BOLD, "SideNeko 正在這個視窗執行。"))
+    say(style(DIM, "輸入 quit 可關閉，輸入 log 可查看診斷摘要。"))
 
     typed = queue.Queue()
     threading.Thread(target=read_lines, args=(typed,), daemon=True, name="stdin").start()
@@ -254,7 +254,7 @@ def serve(saved):
             if word in ("q", "quit", "exit"):
                 break
             if word in ("log", "sideneko log"):
-                say(summary() or "No diagnostics in this session.")
+                say(summary() or "這次執行沒有診斷資訊。")
             else:
                 lines("Type quit to close SideNeko, or log for diagnostic counts.")
     except KeyboardInterrupt:
@@ -264,5 +264,5 @@ def serve(saved):
     app.drop_session()
     held.stop()
     log("quit")
-    say("sideneko closed. Type sideneko to open it again.")
+    say("已關閉 SideNeko。輸入 sideneko 可重新開啟。")
     return 0

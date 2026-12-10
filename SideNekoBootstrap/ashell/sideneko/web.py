@@ -149,7 +149,7 @@ def action(app, request):
         elif name == "answer" and type(request.get("id")) is int:
             return {"ok": app.answer(request["id"], request.get("value"))}
         else:
-            return {"ok": False, "message": "Unknown installer action."}
+            return {"ok": False, "message": "無法辨識這項安裝操作。"}
     except app_mod.Failure as error:
         return {"ok": False, "message": str(error)}
     return {"ok": True}

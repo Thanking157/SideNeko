@@ -78,7 +78,7 @@ final class Localizer: ObservableObject {
 
     private init() {
         let stored = UserDefaults.standard.string(forKey: Self.defaultsKey)
-            .flatMap(AppLanguage.init(rawValue:)) ?? .auto
+            .flatMap(AppLanguage.init(rawValue:)) ?? .traditionalChinese
         language = stored                       // didSet doesn't run in init, so set `effective` below
         Localizer.effective = stored.resolved
     }

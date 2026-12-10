@@ -20,11 +20,11 @@ def place(path, expected):
     with open(path, "rb") as source:
         data = source.read()
     if hashlib.sha256(data).hexdigest() != expected:
-        raise RuntimeError("SideNeko bootstrap SHA-256 verification failed.")
+        raise RuntimeError("SideNeko 安裝器的 SHA-256 驗證失敗。")
     with zipfile.ZipFile(path) as archive:
         version = re.search(r'^VERSION = "([^"]+)"$', archive.read("sideneko/__init__.py").decode(), re.M)
         if version is None:
-            raise RuntimeError("The verified archive is missing its SideNeko version.")
+            raise RuntimeError("驗證後的封裝檔缺少 SideNeko 版本號。")
         command = archive.read("sideneko/command.py")
     name = f"sideneko-{expected}.zip"
     state.write_private(state.path("app/" + name), data)
@@ -44,13 +44,13 @@ def place(path, expected):
 
 
 def run(progress):
-    progress("Checking SideNeko on GitHub")
+    progress("正在檢查 GitHub 上的 SideNeko 版本")
     connection = catalog.client(60)
     try:
         script = catalog.read_small(connection, RAW + "/docs/bootstrap.sh", 64 << 10)
         match = re.search(rb"^SHA256=([0-9a-f]{64})$", script, re.M)
         if match is None:
-            raise RuntimeError("SideNeko's install script is missing its SHA-256.")
+            raise RuntimeError("SideNeko 安裝腳本缺少 SHA-256。")
         expected = match[1].decode("ascii")
         installed = current()
         if installed and os.path.isfile(installed) and catalog.sha256_of(installed) == expected:
@@ -61,4 +61,4 @@ def run(progress):
             part.flush()
             return place(part.name, expected)
     except (OSError, ValueError, catalog.http.HttpError, zipfile.BadZipFile) as error:
-        raise RuntimeError("Could not update SideNeko from GitHub.") from error
+        raise RuntimeError("無法從 GitHub 更新 SideNeko。") from error

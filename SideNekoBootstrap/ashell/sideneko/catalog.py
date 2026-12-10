@@ -35,7 +35,7 @@ def read_small(connection, url, limit):
     response = connection.get(url)
     try:
         if not response.ok:
-            raise CatalogError(f"SideNeko GitHub returned HTTP {response.status}.")
+            raise CatalogError(f"GitHub 回傳 HTTP {response.status}。")
         data = bytearray()
         while True:
             chunk = response.chunk(limit + 1)
@@ -43,22 +43,22 @@ def read_small(connection, url, limit):
                 return bytes(data)
             data.extend(chunk)
             if len(data) > limit:
-                raise CatalogError("SideNeko release metadata is too large.")
+                raise CatalogError("SideNeko 版本資訊超出大小上限。")
     finally:
         response.close()
 
 
 def release_asset(release):
     if not isinstance(release, dict) or release.get("available") is not True:
-        raise CatalogError("There is no SideNeko IPA available for installation.")
+        raise CatalogError("目前沒有可安裝的 SideNeko IPA。")
     tag = release.get("version")
     digest = release.get("sha256")
     if (not isinstance(tag, str) or not re.fullmatch(VERSION_PATTERN, tag)
             or not isinstance(digest, str) or not re.fullmatch(SHA_PATTERN, digest)):
-        raise CatalogError("SideNeko release metadata has an invalid version or SHA-256.")
+        raise CatalogError("SideNeko 版本資訊的版本號或 SHA-256 無效。")
     url = f"{RELEASES}{tag}/SideNeko.ipa"
     if release.get("downloadURL") != url:
-        raise CatalogError("SideNeko release metadata has an unexpected IPA address.")
+        raise CatalogError("SideNeko 版本資訊的 IPA 下載網址不符。")
     return url, digest
 
 
@@ -68,7 +68,7 @@ def download(progress, check_cancel):
     try:
         url, expected = release_asset(json.loads(metadata))
     except ValueError as error:
-        raise CatalogError("SideNeko release metadata could not be read.") from error
+        raise CatalogError("無法讀取 SideNeko 版本資訊。") from error
 
     target = state.path("SideNeko.ipa")
     if os.path.isfile(target) and sha256_of(target) == expected:
@@ -78,7 +78,7 @@ def download(progress, check_cancel):
     part = None
     try:
         if not response.ok:
-            raise CatalogError(f"SideNeko IPA download returned HTTP {response.status}.")
+            raise CatalogError(f"下載 SideNeko IPA 時收到 HTTP {response.status}。")
         total = response.content_length() or 0
         digest = hashlib.sha256()
         received = 0
@@ -91,12 +91,12 @@ def download(progress, check_cancel):
                     break
                 received += len(chunk)
                 if received > MAX_IPA:
-                    raise CatalogError("The SideNeko IPA exceeds the download limit.")
+                    raise CatalogError("SideNeko IPA 超出下載大小上限。")
                 output.write(chunk)
                 digest.update(chunk)
-                progress("Downloading SideNeko", received * 100 // total if total else 0)
+                progress("正在下載 SideNeko", received * 100 // total if total else 0)
         if (total and received != total) or digest.hexdigest() != expected:
-            raise CatalogError("SideNeko IPA SHA-256 verification failed. Installation stopped.")
+            raise CatalogError("SideNeko IPA 的 SHA-256 驗證失敗，已停止安裝。")
         os.replace(part, target)
         part = None
         return target

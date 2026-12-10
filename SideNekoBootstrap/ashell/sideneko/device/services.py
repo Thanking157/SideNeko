@@ -209,7 +209,7 @@ def install(session, ipa, progress):
         except ServiceError:
             pass
         with open(ipa, "rb") as f:
-            afc.write_file(remote, f, size, lambda done, total: progress("Uploading", done * 100 // max(total, 1)))
+            afc.write_file(remote, f, size, lambda done, total: progress("正在傳送 IPA 到裝置", done * 100 // max(total, 1)))
     finally:
         afc.close()
     secs = max(time.monotonic() - started, 0.001)
@@ -227,7 +227,7 @@ def install(session, ipa, progress):
                 if status == "Complete":
                     return
                 pct = reply.get("PercentComplete")
-                progress(status, pct if isinstance(pct, int) else 0)
+                progress("正在安裝 SideNeko", pct if isinstance(pct, int) else 0)
         finally:
             s.close()
     finally:

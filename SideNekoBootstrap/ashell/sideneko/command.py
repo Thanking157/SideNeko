@@ -33,7 +33,7 @@ def build():
 
 path = build()
 if not path:
-    print("sideneko isn't installed whole. Paste its install line again:")
+    print("SideNeko 安裝檔不完整，請重新貼上安裝指令：")
     print("curl -fsSL https://thanking157.github.io/SideNeko/bootstrap.sh | sh")
     sys.exit(1)
 sys.path[:] = [entry for entry in sys.path if not (entry.endswith(".zip") and "sideneko-" in entry)]

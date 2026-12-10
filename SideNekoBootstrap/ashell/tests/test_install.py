@@ -81,17 +81,17 @@ class ShellTests(unittest.TestCase):
                        SIDENEKO_HOME=str(docs / ".sideneko"))
             script = Path(build.INSTALL).read_bytes()
             result = subprocess.run(["sh"], input=script, env=env, capture_output=True, check=True, timeout=15)
-            self.assertIn(b"SHA-256 mismatch", result.stderr)
+            self.assertIn("SHA-256 驗證失敗".encode(), result.stderr)
             self.assertFalse((docs / "bin/sideneko").exists())
             env["TEST_ARCHIVE"] = str(source)
             result = subprocess.run(["sh"], input=script, env=env, capture_output=True, check=True, timeout=15)
-            self.assertIn(f"Installed SideNeko bootstrap {VERSION}".encode(), result.stdout)
+            self.assertIn(f"已安裝 SideNeko 安裝器 {VERSION}".encode(), result.stdout)
             archive = docs / ".sideneko/app" / (docs / ".sideneko/app/current").read_text()
             archive.write_bytes(b"tampered")
             result = subprocess.run([sys.executable, str(docs / "bin/sideneko"), "--version"],
                                     env=env, capture_output=True, timeout=15)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b"Paste its install line again", result.stdout)
+            self.assertIn("請重新貼上安裝指令".encode(), result.stdout)
 
     def test_failed_update_keeps_current(self):
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {"SIDENEKO_HOME": temporary + "/.sideneko"}):

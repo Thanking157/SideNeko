@@ -81,12 +81,12 @@ class Small(unittest.TestCase):
                                           {"id": 2, "pushMode": "sms", "nonFTEU": True}],
                   "authenticationType": "hsa2"}
         ways = gsa.ways_of(listed)
-        self.assertEqual(ways.numbers, [(3, "+90 (•••) •••-••12", True), (2, "your trusted number", False)])
+        self.assertEqual(ways.numbers, [(3, "+90 (•••) •••-••12", True), (2, "你的受信任電話號碼", False)])
         self.assertFalse(ways.no_devices)
         nothing = gsa.ways_of({"noTrustedDevices": True})
         self.assertEqual((nothing.numbers, nothing.no_devices), ([], True))
-        menu = gsa.prompt(("phone", 2, False), ways, "That code was wrong. Try again.")
-        self.assertEqual(menu.message, "That code was wrong. Try again. Enter the code Apple texted to your trusted number.")
+        menu = gsa.prompt(("phone", 2, False), ways, "驗證碼不正確，請再試一次。")
+        self.assertEqual(menu.message, "驗證碼不正確，請再試一次。 請輸入 Apple 傳到 你的受信任電話號碼 的簡訊驗證碼。")
         self.assertEqual([v for v, _ in menu.options], ["call:3", "text:2", "call:2", "devices", "again"])
         self.assertEqual(gsa.answer_of("call:3"), ("way", ("phone", 3, True)))
         self.assertEqual(gsa.answer_of("text:2"), ("way", ("phone", 2, False)))
