@@ -10,7 +10,7 @@ import threading
 import time
 
 from .. import ashell, state
-from ..log import line as log
+from ..log import line as log, stage
 from . import announcer, identity, ways
 
 DISPLAY_NAME = "SideNeko"
@@ -48,6 +48,7 @@ def run(on_event, cancelled=None):
     seen = {"wrong": 0}
 
     def on_state(st, text):
+        stage("配對：" + st)
         if st == "announcing":
             on_event("waiting", None)
         elif st == "code":
@@ -60,8 +61,18 @@ def run(on_event, cancelled=None):
         elif st in ("paired", "failed", "stopped"):
             done.set()
 
+    def pairing_log(message):
+        log("pair: %s" % message)
+        if message in {"waiting for M1", "waiting for M3", "M3 received", "M4 sent",
+                       "waiting for M5", "M5 received", "M6 sent: paired"}:
+            stage("配對握手：" + message)
+        elif message.startswith("a-Shell was suspended"):
+            stage("配對：偵測到背景執行中斷")
+        elif message.startswith("connection ended at "):
+            stage("配對握手中斷：" + message.removeprefix("connection ended at "))
+
     ann = announcer.Announcer(state.home(), DISPLAY_NAME, ways.DEFAULT, on_state=on_state,
-                              on_log=lambda line: log("pair: %s" % line))
+                              on_log=pairing_log)
     if not ann.start():
         raise Failed(_why(ann.error))
     try:
@@ -74,10 +85,23 @@ def run(on_event, cancelled=None):
                 log("pair: nothing could be sent (%s): no Local Network access" % "; ".join(
                     w.last_error for w in ann.ways if w.last_error))
                 raise Failed(LOCAL_NETWORK)
-            if waited > WAIT_FOR_DEVICE and ann.state == "announcing":
-                raise Failed("Settings did not connect within 10 minutes")
+            if waited > WAIT_FOR_DEVICE:
+                log("pair: overall deadline reached")
+                raise Failed("等待配對逾時。請回到安裝器重新開始配對。")
+        if cancelled is not None and cancelled.is_set():
+            raise Failed(CANCELLED)
         if ann.state == "paired" and ann.record:
-            state.write_private(record_path(), ann.record.to_xml())
+            try:
+                encoded = ann.record.to_xml()
+                state.write_private(record_path(), encoded)
+                saved = load_record()
+                if saved is None or saved.to_xml() != encoded:
+                    raise OSError("pairing record could not be read back")
+            except OSError as error:
+                log("pair: record write or read-back failed")
+                raise Failed("無法儲存配對紀錄。請確認裝置有可用空間，再重新配對。") from error
+            log("pair: record saved and read back")
+            stage("配對紀錄：儲存與讀回成功")
             on_event("paired", ann.record.peer.name)
             return ann.record
         if seen["wrong"] >= TRIES:
@@ -89,5 +113,5 @@ def run(on_event, cancelled=None):
 
 def _why(error):
     if "Wi-Fi" in error:
-        return "Pairing needs Wi-Fi: join Wi-Fi and try again."
+        return "首次配對需要 Wi‑Fi。請連上 Wi‑Fi，再開始配對。"
     return error

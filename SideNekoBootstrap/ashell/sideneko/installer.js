@@ -242,6 +242,7 @@ async function poll() {
     byId("tunnel").textContent = "正在重新連接 a-Shell…";
     byId("tunnel").dataset.state = "checking";
     byId("install").disabled = true;
+    byId("install-mobile").disabled = true;
   }
   schedule(700);
 }

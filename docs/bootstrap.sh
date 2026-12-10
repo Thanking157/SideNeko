@@ -1,7 +1,7 @@
 #!/bin/sh
 # Paste into a-Shell or a-Shell mini. Keep the SHA-256 in sync with build.py.
-SHA256=b377c1fc4ec10c5246abfd29d41c419b0244924ed1b88cc837f217330e712054
-VERSION=1.1.2
+SHA256=fec39528bb1804412c37ecec3346ffde5d6e1703a7fb1b3370cf951ec7d9b60c
+VERSION=1.1.3
 URL=https://raw.githubusercontent.com/Thanking157/SideNeko/main/docs/bootstrap/sideneko.zip
 DOCS="$HOME/Documents"
 installed=0

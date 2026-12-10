@@ -54,6 +54,7 @@ class PairableHost:
         self.name = name
         self.log = log
         self.sequence = 0
+        self.stage = "handshake"
 
     # -- frames ---------------------------------------------------------------
 
@@ -106,6 +107,8 @@ class PairableHost:
             "data": data, "startNewSession": False, "kind": "setupManualPairing"}}}}})
 
     def recv_tlv(self, state):
+        self.stage = "M%d" % state
+        self.log("waiting for " + self.stage)
         message = self.recv()
         event = (message.get("event") or {}).get("_0") if isinstance(message, dict) else None
         if isinstance(event, dict):
@@ -148,6 +151,8 @@ class PairableHost:
             self.send_tlv([(tlv8.STATE, b"\x04"), (tlv8.ERROR, b"\x02")])
             raise WrongCode("the code entered on the device did not match")
         self.send_tlv([(tlv8.STATE, b"\x04"), (tlv8.PROOF, session.server_proof)])
+        self.sock.settimeout(20)
+        self.log("M4 sent")
 
         key = crypto.hkdf_sha512(session.key, b"Pair-Setup-Encrypt-Salt", b"Pair-Setup-Encrypt-Info")
         m5 = self.recv_tlv(5)
@@ -188,6 +193,7 @@ class PairableHost:
         m6_plain = tlv8.encode([(tlv8.IDENTIFIER, self.identity.identifier.encode()),
                                 (tlv8.PUBLIC_KEY, public), (tlv8.SIGNATURE, signature), (tlv8.INFO, ours)])
         sealed = crypto.chacha_seal(key, b"\0\0\0\0PS-Msg06", m6_plain)
+        self.stage = "M6"
         self.send_tlv([(tlv8.ENCRYPTED_DATA, sealed), (tlv8.STATE, b"\x06")])
         self.log("M6 sent: paired")
         return peer

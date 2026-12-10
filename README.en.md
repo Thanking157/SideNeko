@@ -98,9 +98,7 @@ Third-party components are used under their respective licenses. For more inform
 
 Thanks to the following open-source projects for research references and technical inspiration!
 
-- [FrizzleM / SideInstaller](https://github.com/FrizzleM/SideInstaller)
 
-SideNeko's computer-free installation design is based on SideInstaller's publicly available research and documentation.
 
 For related licensing and technical research, see [Upstream Review](docs/UPSTREAM_REVIEW.md).
 

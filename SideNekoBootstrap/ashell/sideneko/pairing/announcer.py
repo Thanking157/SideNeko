@@ -33,6 +33,8 @@ import time
 from . import host, identity, mdns, netinfo, ways
 
 FAST_FOR = 30.0
+HANDSHAKE_TIMEOUT = 20
+CODE_TIMEOUT = 120
 SERVICE = identity.SERVICE_TYPE + ".local"
 
 
@@ -91,6 +93,9 @@ class Announcer:
         self.ann = None
         self.stop_flag = threading.Event()
         self.thread = None
+        self.connection = None
+        self.worker = None
+        self.connection_lock = threading.Lock()
         self.started = 0.0
 
     def _set(self, state, text=""):
@@ -160,9 +165,14 @@ class Announcer:
                     conn, addr = self.listener.accept()
                 except OSError:
                     continue
-                self.log("the device connected from %s" % addr[0])
-                self._set("connected")
-                threading.Thread(target=self._session, args=(conn,), daemon=True).start()
+                with self.connection_lock:
+                    if self.stop_flag.is_set() or self.connection is not None:
+                        conn.close()
+                        continue
+                    self.connection = conn
+                    self._set("connected")
+                    self.worker = threading.Thread(target=self._session, args=(conn,), daemon=True)
+                    self.worker.start()
         finally:
             self._close()
 
@@ -174,25 +184,36 @@ class Announcer:
         return self.code
 
     def _session(self, conn):
-        conn.setblocking(True)
-        conn.settimeout(300)
         h = host.PairableHost(conn, self.identity, self.name, self.log)
         try:
-            peer = h.accept(self._issue)
+            conn.settimeout(HANDSHAKE_TIMEOUT)
+
+            def issue():
+                conn.settimeout(CODE_TIMEOUT)
+                return self._issue()
+
+            peer = h.accept(issue)
         except host.WrongCode:
             self.log("wrong code typed on the device; the next try gets a new one")
             self._set("wrong")
-        except (host.PairError, OSError, ValueError) as e:
-            self.log("connection ended: %s" % e)
-            if self.state in ("connected", "code"):
-                self._set("announcing")
+        except Exception as e:
+            if not self.stop_flag.is_set():
+                self.log("connection ended at %s: %s" % (h.stage, type(e).__name__))
+                if isinstance(e, host.VerifyAsked) or self.state == "connected":
+                    self._set("announcing")
+                else:
+                    self.error = "配對在驗證或交換資料時中斷。請回到安裝器重新開始配對。"
+                    if isinstance(e, TimeoutError):
+                        self.error = "等待配對回應逾時。請回到安裝器重新開始配對。"
+                    self._set("failed", self.error)
+                    self.stop_flag.set()
         else:
-            self._paired(peer)
+            if not self.stop_flag.is_set():
+                self._paired(peer)
         finally:
-            try:
+            with self.connection_lock:
                 conn.close()
-            except OSError:
-                pass
+                self.connection = None
 
     def _paired(self, peer):
         self.peer = peer
@@ -227,8 +248,16 @@ class Announcer:
 
     def stop(self):
         self.stop_flag.set()
+        with self.connection_lock:
+            if self.connection is not None:
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
         if self.thread:
             self.thread.join(5)
+        if self.worker:
+            self.worker.join(2)
 
     def wait(self, timeout=None):
         if self.thread:

@@ -18,7 +18,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import state
-from ..log import line as log
+from ..log import line as log, stage
 from ..pairing import netinfo
 from . import rppairing, tls_psk, xpc
 from .tcp import Reassembler, Stack, TcpError
@@ -205,7 +205,9 @@ class Tunnel:
     it."""
 
     def __init__(self, record):
+        stage("裝置連線：尋找配對服務")
         host, pairing_port = endpoint()
+        stage("裝置連線：驗證已儲存的配對")
         try:
             self.control = rppairing.Control.open(host, pairing_port, record)
         except rppairing.NotPaired:
@@ -216,6 +218,7 @@ class Tunnel:
                 raise NoRoute(NO_ROUTE)
             raise OpenError("pair-verify: %s" % e)
         log("device: pair-verify ok")
+        stage("裝置連線：配對驗證成功，建立通道")
         try:
             port = self.control.create_tcp_listener()
         except rppairing.VerifyError as e:
@@ -224,10 +227,10 @@ class Tunnel:
         try:
             self.sock = socket.create_connection((host, port), timeout=15)
             self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            self.sock.settimeout(None)
+            self.sock.settimeout(15)
             reader, writer = tls_psk.connect(self.sock, self.control.psk)
         except (OSError, tls_psk.TlsError) as e:
-            self.control.close()
+            self.close()
             raise OpenError("tunnel port %d: %s" % (port, e))
         log("device: TLS-PSK tunnel up on port %d" % port)
         try:
@@ -243,7 +246,7 @@ class Tunnel:
                     if len(got) >= 10 + n:
                         info, rest = json.loads(got[10:10 + n]), got[10 + n:]
                         break
-        except (tls_psk.TlsError, ValueError) as e:
+        except (OSError, OpenError, tls_psk.TlsError, ValueError) as e:
             self.close()
             raise OpenError("CDTunnel: %s" % e)
 
@@ -270,6 +273,7 @@ class Tunnel:
         self.outgoing = queue.Queue()
         self.stack = Stack(client, server, int(mtu), self.outgoing.put)
         self.closed = False
+        self.sock.settimeout(None)
         threading.Thread(target=self._read, args=(reader, rest), daemon=True, name="tunnel-in").start()
         threading.Thread(target=self._write, args=(writer,), daemon=True, name="tunnel-out").start()
 
@@ -313,6 +317,8 @@ class Tunnel:
 
     def close(self):
         self.closed = True
+        if hasattr(self, "outgoing"):
+            self.outgoing.put(None)
         for c in (getattr(self, "sock", None), getattr(self, "control", None)):
             if c is not None:
                 try:
@@ -324,6 +330,7 @@ class Tunnel:
 class Session:
     def __init__(self, record):
         self.tunnel = Tunnel(record)
+        stage("裝置連線：等待裝置服務清單")
         try:
             rsd = self.tunnel.stack.connect(self.tunnel.rsd_port)
             try:
@@ -336,6 +343,7 @@ class Session:
         udid = self.properties.get("UniqueDeviceID")
         self.udid = udid if isinstance(udid, str) and udid else record.peer.udid
         log("device: RSD lists %d services" % len(self.services))
+        stage("裝置連線：已取得裝置服務清單")
 
     def close(self):
         self.tunnel.close()

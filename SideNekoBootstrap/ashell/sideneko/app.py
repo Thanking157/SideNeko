@@ -6,7 +6,7 @@ import time
 from . import VERSION, ashell, catalog, held, http, install, state
 from .apple import gsa, portal as portal_mod
 from .device import jit, services, session as session_mod, tcp, tls_psk, xpc
-from .log import line as log
+from .log import line as log, stage
 from .pairing import flow
 from .sign import bundle, p12
 
@@ -36,14 +36,22 @@ class NotPairedYet(Exception):
     pass
 
 
-def _bounded(f, secs, why):
+def _bounded(f, secs, why, cleanup=None):
     """f() on a thread of its own, at most `secs` seconds: after a-Shell was
     in the background, a tunnel iOS took away may never answer."""
     out = {}
+    lock = threading.Lock()
+    expired = False
 
     def run():
         try:
-            out["value"] = f()
+            value = f()
+            with lock:
+                if not expired:
+                    out["value"] = value
+                    return
+            if cleanup is not None:
+                cleanup(value)
         except BaseException as e:
             out["error"] = e
 
@@ -51,6 +59,11 @@ def _bounded(f, secs, why):
     t.start()
     t.join(secs)
     if t.is_alive():
+        with lock:
+            expired = True
+            value = out.pop("value", None)
+        if value is not None and cleanup is not None:
+            cleanup(value)
         raise session_mod.NoRoute(why)
     if "error" in out:
         raise out["error"]
@@ -295,14 +308,18 @@ class App:
             record = flow.load_record()
             if record is None:
                 raise NotPairedYet(NO_DEVICE)
-            s = _bounded(lambda: session_mod.Session(record), 45, session_mod.NO_ROUTE)
+            s = _bounded(lambda: session_mod.Session(record), 100,
+                         "建立裝置通道逾時。請確認 LocalDevVPN 已連線再試。",
+                         cleanup=lambda session: session.close())
             try:
-                values = services.device_values(s)
+                values = _bounded(lambda: services.device_values(s), 8, session_mod.NO_ROUTE)
             except Exception:
+                stage("裝置資訊：讀取未完成，使用探索服務的資料")
                 values = {}
             try:
-                dm = services.developer_mode(s)
+                dm = _bounded(lambda: services.developer_mode(s), 8, session_mod.NO_ROUTE)
             except Exception:
+                stage("開發者模式：未收到狀態")
                 dm = None
 
             def field(k, rsd):
@@ -369,6 +386,9 @@ class App:
             if str(e) == flow.CANCELLED:
                 raise Cancelled("已取消配對。") from e
             log("pair: %s" % e)
+            reason = str(e)
+            if any("\u4e00" <= char <= "\u9fff" for char in reason):
+                raise Failure(reason) from e
             raise Failure("配對失敗。請確認本機網路權限、開發者模式和配對碼，再試一次。") from e
         finally:
             with self.lock:
@@ -546,7 +566,7 @@ class App:
                 except Cancelled:
                     raise
                 except Failure as error:
-                    if mobile:
+                    if mobile and not str(error).startswith(("等待配對", "配對在", "無法儲存")):
                         log("mobile pairing: %s" % error)
                         raise Failure("無法完成首次配對。若設定未顯示配對入口，請先用 Wi‑Fi 配對一次。") from error
                     raise

@@ -58,7 +58,7 @@ curl -fsSL https://thanking157.github.io/SideNeko/bootstrap.sh | sh
 5. 首次安裝後，在「設定 › 一般 › VPN 與裝置管理」信任自己的 Apple 帳號開發者憑證。
 
 之後輸入 `sideneko` 重新開啟安裝器。更新時先在安裝器的終端機輸入
-`quit`，再執行 `sideneko update`。安裝器目前下載 SideNeko v1.1.1。實機驗證項目見 [測試說明](docs/TESTING.md)。
+`quit`，再執行 `sideneko update`。安裝器目前下載 SideNeko v1.1.2。若配對或連線卡住，回到 a-Shell 輸入 `log` 可查看握手、儲存與裝置連線的階段紀錄。實機驗證項目見 [測試說明](docs/TESTING.md)。
 
 ### 行動網路模式（Beta）
 
@@ -90,8 +90,6 @@ SideNeko 原創程式碼採用 **GNU General Public License v3.0 (GPL-3.0)** 授
 
 ## 💖 致謝
 感謝以下開源專案提供研究參考與技術啟發！
-- [FrizzleM / SideInstaller](https://github.com/FrizzleM/SideInstaller)
-SideNeko 的免電腦安裝設計參考 SideInstaller 的公開研究與說明
 相關授權及技術研究請參閱 [上游審查](docs/UPSTREAM_REVIEW.md)。
 
 ---

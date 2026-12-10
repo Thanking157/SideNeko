@@ -304,6 +304,18 @@ class Flow(unittest.TestCase):
         self.assertEqual(out.get("error"), flow.CANCELLED)
         wait(lambda: 0 in self.responder.ttls(flow.DISPLAY_NAME), "the goodbye")
 
+    def test_disconnect_after_code_stops_with_an_error(self):
+        def device(port, events):
+            d = mock_device.Device("127.0.0.1", port)
+            d.start()
+            wait(lambda: any(k == "code" for k, _ in events), "code")
+            d.close()
+
+        events, out = self.run_flow(device)
+        self.assertIn("配對在驗證或交換資料時中斷", out.get("error", ""))
+        self.assertEqual([k for k, _ in events], ["waiting", "code"])
+        self.assertIsNone(flow.load_record())
+
 
 class Ways(unittest.TestCase):
     def test_destinations(self):
