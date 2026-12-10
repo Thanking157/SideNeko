@@ -174,7 +174,7 @@ function showQuestion(q) {
       reply(true);
     }, true));
   }
-  content.append(button("Cancel", () => reply(null)));
+  content.append(button(q.kind === "mobile" ? "取消" : "Cancel", () => reply(null)));
 }
 
 function render(state) {
@@ -185,6 +185,7 @@ function render(state) {
   byId("vpn-help").hidden = state.vpn !== false;
   byId("check").disabled = state.busy || checking;
   byId("install").disabled = state.busy || state.vpn !== true;
+  byId("install-mobile").disabled = state.busy;
 
   const run = state.run;
   byId("run").hidden = !run.running;
@@ -262,6 +263,7 @@ prompt.addEventListener("cancel", (event) => {
   else action("cancel");
 });
 byId("install").addEventListener("click", () => action("install"));
+byId("install-mobile").addEventListener("click", () => action("install-mobile"));
 byId("check").addEventListener("click", check);
 byId("cancel").addEventListener("click", () => action("cancel"));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });

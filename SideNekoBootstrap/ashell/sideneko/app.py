@@ -282,7 +282,13 @@ class App:
                     log("device: the kept tunnel doesn't answer; opening a new one")
                     s.close()
                     self.session = None
-            self.check_route()
+            mobile = getattr(self.local, "mobile_data", False)
+            if mobile:
+                self.mobile_prompt("請開啟飛航模式，保持 Wi‑Fi 關閉，並確認 LocalDevVPN 已連線。")
+                if session_mod.route(allow_without_wifi=True):
+                    raise Failure("無法連到 LocalDevVPN。請確認飛航模式下 LocalDevVPN 仍已連線。")
+            else:
+                self.check_route()
             record = flow.load_record()
             if record is None:
                 raise NotPairedYet(NO_DEVICE)
@@ -310,6 +316,11 @@ class App:
                          ios=field("ProductVersion", "OSVersion"))
             self.session = s
             return s
+
+    def mobile_prompt(self, message):
+        if self.ask("mobile", "行動網路模式（Beta）", message=message, button="繼續") is not True:
+            raise Cancelled("已取消行動網路安裝。若飛航模式仍開著，請關閉。")
+        self.check_cancel()
 
     def drop_session(self):
         with self.session_lock:
@@ -454,7 +465,7 @@ class App:
         self._close_questions()
         log("install: cancelled")
 
-    def start_install(self):
+    def start_install(self, mobile_data=False):
         started_job = self._start()
         if started_job is None:
             raise Failure(BUSY)
@@ -464,6 +475,7 @@ class App:
 
         def run():
             self.local.cancel = cancel
+            self.local.mobile_data = mobile_data
             try:
                 try:
                     done, error, guide = self.install_run(), None, None
@@ -483,7 +495,7 @@ class App:
                     else:
                         log("install: stopped: %s" % error)
                         # A cancel (a popup closed) isn't a failure: the step is left undone.
-                        st = PENDING if error.endswith("cancelled.") else FAILED
+                        st = PENDING if error.endswith("cancelled.") or error.startswith("已取消") else FAILED
                         for s in r["steps"]:
                             if s["state"] in (ACTIVE, WAITING):
                                 s["state"] = st
@@ -497,8 +509,9 @@ class App:
 
 
     def install_run(self):
+        mobile = getattr(self.local, "mobile_data", False)
         self.set_step("network", ACTIVE)
-        why = session_mod.route()
+        why = None if mobile else session_mod.route()
         with self.lock:
             self.i["device"]["vpn"] = why is None
         if why:
@@ -515,7 +528,15 @@ class App:
         while True:
             if flow.load_record() is None:
                 self.set_step("pair", WAITING)
-                self.pair_now()
+                try:
+                    self.pair_now()
+                except Cancelled:
+                    raise
+                except Failure as error:
+                    if mobile:
+                        log("mobile pairing: %s" % error)
+                        raise Failure("無法完成首次配對。若設定未顯示配對入口，請先用 Wi‑Fi 配對一次。") from error
+                    raise
                 paired_now = True
             self.set_step("pair", DONE)
             self.set_step("connect", ACTIVE)
@@ -537,6 +558,8 @@ class App:
                 session = s
                 break
             if isinstance(last, session_mod.NotPaired) and not paired_now:
+                if mobile:
+                    raise Failure("裝置不接受既有配對。請透過 Wi‑Fi 重新配對，再試行動網路模式。")
                 log("install: the iPhone no longer takes the saved pairing; pairing again")
                 try:
                     os.remove(flow.record_path())
@@ -545,7 +568,11 @@ class App:
                 self.set_step("connect", PENDING)
                 continue
             if isinstance(last, session_mod.NoRoute):
+                if mobile:
+                    raise Failure("無法建立本機連線。請確認飛航模式及 LocalDevVPN，或改用 Wi‑Fi。")
                 raise Failure(str(last))
+            if mobile:
+                raise Failure("無法連接這台裝置。請確認 LocalDevVPN 已連線，或改用 Wi‑Fi。")
             raise Failure("Couldn't reach this iPhone (%s). Check LocalDevVPN and try again." % last)
         with self.lock:
             devmode, ios = self.i["device"]["devmode"], self.i["device"]["ios"]
@@ -558,6 +585,8 @@ class App:
         if ios and int(ios.split(".")[0]) < 27:
             raise Failure("SideNeko requires iOS or iPadOS 27 or later.")
         self.set_step("connect", DONE)
+        if mobile:
+            self.mobile_prompt("請關閉飛航模式，確認行動數據已恢復，再繼續登入與簽署。")
 
         self.set_step("signin", ACTIVE)
         apple = self.apple()
@@ -570,6 +599,8 @@ class App:
             self.set_step("sign", DONE)
             self.set_step("install", ACTIVE)
             self.check_cancel()
+            if mobile:
+                session = self.device()
             install.install(session, prepared, lambda stage, pct: self.progress(stage, pct))
             self.set_step("install", DONE)
         except (install.InstallError, portal_mod.PortalError, bundle.BundleError, p12.P12Error) as e:
@@ -580,4 +611,4 @@ class App:
             except FileNotFoundError:
                 pass
         self.set_step("finish", DONE)
-        return {"title": "SideNeko is installed", "trust": True}
+        return {"title": "SideNeko 安裝完成。若飛航模式仍開著，請關閉。" if mobile else "SideNeko is installed", "trust": True}

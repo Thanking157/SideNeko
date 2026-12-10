@@ -140,6 +140,8 @@ def action(app, request):
     try:
         if name == "install":
             app.start_install()
+        elif name == "install-mobile":
+            app.start_install(mobile_data=True)
         elif name == "check":
             app.check_network()
         elif name == "cancel":

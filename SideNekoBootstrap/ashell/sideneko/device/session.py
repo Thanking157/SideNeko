@@ -105,13 +105,13 @@ def udp_echo(host, data, wait):
         s.close()
 
 
-def route():
+def route(*, allow_without_wifi=False):
     """None when Wi-Fi and LocalDevVPN are there, else which one is missing
     (NO_WIFI, NO_VPN). LocalDevVPN's echo comes back on mobile data too, so
     Wi-Fi is asked first (`ifconfig`: en0 with an IPv4 address)."""
     if override_endpoint():
         return None
-    if netinfo.wifi_joined() is False:
+    if not allow_without_wifi and netinfo.wifi_joined() is False:
         log("device: not on Wi-Fi (no IPv4 address on en0)")
         return NO_WIFI
     # Two tries: back in the foreground, the first can go nowhere while

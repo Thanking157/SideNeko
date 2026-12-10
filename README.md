@@ -58,8 +58,15 @@ curl -fsSL https://thanking157.github.io/SideNeko/bootstrap.sh | sh
 5. 首次安裝後，在「設定 › 一般 › VPN 與裝置管理」信任自己的 Apple 帳號開發者憑證。
 
 之後輸入 `sideneko` 重新開啟安裝器。更新時先在安裝器的終端機輸入
-`quit`，再執行 `sideneko update`。v1.1 是安裝器版本，目前固定下載已發布的
-SideNeko v1.0.4 Beta IPA。實機驗證項目見 [測試說明](docs/TESTING.md)。
+`quit`，再執行 `sideneko update`。安裝器目前下載 SideNeko v1.1.0。實機驗證項目見 [測試說明](docs/TESTING.md)。
+
+### 行動網路模式（Beta）
+
+以行動數據開啟 LocalDevVPN，在 a-Shell 輸入同一條安裝指令，再點「使用行動網路安裝（Beta）」。依提示開啟飛航模式來建立本機連線，然後關閉飛航模式，以行動數據登入 Apple 帳號與簽署。
+
+首次安裝及掉簽重裝走同一個入口。若從未配對且設定未顯示配對入口，請先使用 Wi‑Fi 配對一次。掉簽重裝可使用先前儲存的配對。完成、取消或中途遇到錯誤後，若飛航模式仍開著，請手動關閉。
+
+App 內到「設定 → 通道」開啟「行動網路模式（Beta）」，即可用於這台裝置的側載與續簽。側載 App 清單請手動讀取。
 
 ## ⚠️ 注意
 這是我第一次製作這類 iOS 側載 App w

@@ -15,7 +15,7 @@ from unittest.mock import patch
 import helpers
 
 import build
-from sideneko import app, catalog, state, update, web
+from sideneko import VERSION, app, catalog, state, update, web
 
 
 class ReleaseTests(unittest.TestCase):
@@ -85,7 +85,7 @@ class ShellTests(unittest.TestCase):
             self.assertFalse((docs / "bin/sideneko").exists())
             env["TEST_ARCHIVE"] = str(source)
             result = subprocess.run(["sh"], input=script, env=env, capture_output=True, check=True, timeout=15)
-            self.assertIn(b"Installed SideNeko bootstrap 1.1.0", result.stdout)
+            self.assertIn(f"Installed SideNeko bootstrap {VERSION}".encode(), result.stdout)
             archive = docs / ".sideneko/app" / (docs / ".sideneko/app/current").read_text()
             archive.write_bytes(b"tampered")
             result = subprocess.run([sys.executable, str(docs / "bin/sideneko"), "--version"],
@@ -146,6 +146,43 @@ class LoopbackTests(unittest.TestCase):
             _, body, _ = request(action, b'{"action":"install","url":"https://example.invalid"}', **origin)
             self.assertTrue(json.loads(body)["ok"])
             install.assert_called_once_with()
+            install.reset_mock()
+            _, body, _ = request(action, b'{"action":"install-mobile"}', **origin)
+            self.assertTrue(json.loads(body)["ok"])
+            install.assert_called_once_with(mobile_data=True)
+
+
+class MobileDataTests(unittest.TestCase):
+    def test_mobile_route_checks_the_tunnel_without_requiring_wifi(self):
+        session = app.session_mod
+        with patch.object(session, "override_endpoint", return_value=None), \
+             patch.object(session.netinfo, "wifi_joined", return_value=False), \
+             patch.object(session, "udp_echo", return_value=True) as echo:
+            self.assertEqual(session.route(), session.NO_WIFI)
+            echo.assert_not_called()
+            self.assertIsNone(session.route(allow_without_wifi=True))
+            echo.assert_called_once()
+
+    def test_mobile_reinstall_checks_the_tunnel_again_before_install(self):
+        from unittest.mock import Mock
+        with patch.object(app.App, "check_network"), patch.object(app.flow, "load_record"):
+            instance = app.App()
+            instance.local.mobile_data = True
+            renewed_tunnel = Mock()
+            instance.device = Mock(side_effect=[Mock(), renewed_tunnel])
+            instance.mobile_prompt = Mock()
+            instance.apple = Mock()
+            instance.team = Mock()
+            instance.context = Mock()
+            with patch.object(app.catalog, "download"), patch.object(app.install, "shared"), \
+                 patch.object(app.install, "sign"), patch.object(app.install, "install") as install, \
+                 patch.object(app.install, "signed_path", return_value=""), \
+                 patch.object(app.os, "remove", side_effect=FileNotFoundError):
+                self.assertTrue(instance.install_run()["trust"])
+            self.assertEqual(instance.device.call_count, 2)
+            instance.mobile_prompt.assert_called_once()
+            install.assert_called_once()
+            self.assertIs(install.call_args.args[0], renewed_tunnel)
 
 
 if __name__ == "__main__":
