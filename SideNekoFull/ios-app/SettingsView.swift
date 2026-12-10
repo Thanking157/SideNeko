@@ -259,6 +259,7 @@ struct SettingsView: View {
     private var tunnelSection: some View {
         Section {
             Toggle(L("Start LocalDevVPN when needed"), isOn: Bindable(engine).autoStartVPN)
+            Toggle("行動網路模式（Beta）", isOn: Bindable(engine).mobileDataEnabled)
             Button {
                 Task {
                     let opened = await engine.startLocalDevVPN()
@@ -271,6 +272,7 @@ struct SettingsView: View {
         } header: {
             Text(L("Tunnel"))
         } footer: {
+            Text("行動網路模式適用於這台裝置的安裝與續簽。首次配對若無法在飛航模式下完成，請先使用 Wi‑Fi。")
             // Explain why the button is disabled, or why it did nothing.
             if !engine.localDevVPNInstalled || localDevVPNDidntOpen {
                 Text(L("LocalDevVPN isn't installed. Get it from the App Store, and this can start it for you."))

@@ -102,8 +102,7 @@ struct AboutView: View {
                          urlString: "https://github.com/jkcoxson/idevice")
                 AboutRow(systemImage: "pawprint.fill",
                          title: "Frizzle",
-                         detail: L("For creating SideInstaller and siboot, which gave SideNeko an important technical reference for its computer-free installation flow and made sideloading with only an iPhone much easier :3"),
-                         urlString: "https://github.com/FrizzleM")
+                         detail: "感謝提供免電腦側載的技術參考 :3")
             }
         }
     }
@@ -138,14 +137,9 @@ struct AboutView: View {
                          title: "LiveContainer",
                          detail: L("Runs sideloaded apps without spending an app slot on each one."),
                          urlString: "https://github.com/LiveContainer/LiveContainer")
-                AboutRow(systemImage: "iphone.and.arrow.forward",
-                         title: "SideInstaller",
-                         detail: L("SideNeko's computer-free installation design takes inspiration from SideInstaller."),
-                         urlString: "https://github.com/FrizzleM/SideInstaller")
-                AboutRow(systemImage: "iphone.gen3.radiowaves.left.and.right",
-                         title: "siboot",
-                         detail: L("Signs and performs the first installation right on the iPhone with the user's own Apple Account — no computer needed w"),
-                         urlString: "https://github.com/FrizzleM/siboot")
+                AboutRow(systemImage: "doc.text",
+                         title: "第三方授權與來源",
+                         urlString: "https://github.com/Thanking157/SideNeko/blob/main/THIRD_PARTY_NOTICES.md")
             }
         }
     }

@@ -56,7 +56,7 @@ struct ContentView: View {
                             osRequirement.cascadeItem(cascade(2))
                         // Only a run that pairs itself needs Wi-Fi; an imported
                         // pairing file never touches the local network.
-                        } else if !engine.wifiConnected, engine.needsFreshPairing, engine.canSelfPair {
+                        } else if !engine.wifiConnected, !engine.mobileDataEnabled, engine.needsFreshPairing, engine.canSelfPair {
                             wifiRequirement.cascadeItem(cascade(2))
                         // Not when Install starts LocalDevVPN itself.
                         } else if !engine.tunnelAvailable {

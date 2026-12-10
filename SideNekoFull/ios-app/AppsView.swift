@@ -423,7 +423,7 @@ final class SideloadedAppsManager: ObservableObject {
         if !quiet { engine.log("=== Sideloaded apps: reading the device ===") }
         Task {
             do {
-                let inventory = try await engine.sideloadedAppInventory()
+                let inventory = try await engine.sideloadedAppInventory(interactive: !quiet)
                 let apps = inventory.apps.compactMap(SideloadedApp.init(plist:))
                 // TestFlight apps' profiles would otherwise show as unused.
                 let profiles = inventory.profiles.compactMap(ProvisioningProfile.init(data:))

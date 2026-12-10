@@ -125,6 +125,15 @@ struct RootView: View {
             sideBySideManager.signOut()
         }
         .tint(Theme.accent)
+        .alert("行動網路模式（Beta）", isPresented: Binding(
+            get: { engine.mobileDataPrompt != nil },
+            set: { _ in }
+        ), presenting: engine.mobileDataPrompt) { _ in
+            Button("繼續") { engine.answerMobileDataPrompt(true) }
+            Button("取消", role: .cancel) { engine.answerMobileDataPrompt(false) }
+        } message: { prompt in
+            Text(prompt.message)
+        }
         .toolbarBackground(Theme.card.opacity(0.96), for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .preferredColorScheme(.dark)

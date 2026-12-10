@@ -259,6 +259,71 @@ final class Engine {
     var vpnConnected: Bool = false
     /// Wi-Fi (`en0`) state, polled alongside the tunnel.
     var wifiConnected: Bool = false
+    var mobileDataEnabled = UserDefaults.standard.bool(forKey: "mobileDataEnabled") {
+        didSet { UserDefaults.standard.set(mobileDataEnabled, forKey: "mobileDataEnabled") }
+    }
+    private var mobileInstall = false
+    struct MobileDataPrompt: Identifiable {
+        let id = UUID()
+        let message: String
+    }
+    private(set) var mobileDataPrompt: MobileDataPrompt?
+    private var mobileDataAnswer: Bool?
+
+    @MainActor
+    func answerMobileDataPrompt(_ accepted: Bool) {
+        guard mobileDataPrompt != nil, mobileDataAnswer == nil else { return }
+        mobileDataAnswer = accepted
+    }
+
+    @MainActor
+    private func mobilePrompt(_ message: String) async throws {
+        guard mobileDataPrompt == nil else {
+            throw EngineError.message("請先完成目前的行動網路操作。")
+        }
+        mobileDataAnswer = nil
+        mobileDataPrompt = MobileDataPrompt(message: message)
+        defer {
+            mobileDataPrompt = nil
+            mobileDataAnswer = nil
+        }
+        while mobileDataAnswer == nil {
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        guard mobileDataAnswer == true else {
+            throw EngineError.message("已取消行動網路操作。若飛航模式仍開著，請關閉。")
+        }
+    }
+
+    @MainActor
+    private func prepareMobileTunnel() async throws {
+        try await mobilePrompt("請從控制中心開啟飛航模式，保持 Wi‑Fi 關閉，確認 LocalDevVPN 已連線，再點「繼續」。")
+    }
+
+    @MainActor
+    private func restoreMobileInternet() async throws {
+        try await mobilePrompt("請關閉飛航模式，確認行動數據已恢復，再點「繼續」。")
+    }
+
+    @MainActor
+    private func openMobileLink(ip: String, path: String, prepared: Bool = false) async throws -> ConnectedDevice {
+        if !prepared {
+            if let device = try? await onDeviceQueue({
+                return try self.readConnectedDevice()
+            }) { return device }
+            try await prepareMobileTunnel()
+        }
+        do {
+            let device = try await onDeviceQueue { try self.performConnect(ip: ip, pairingPath: path) }
+            try await restoreMobileInternet()
+            return device
+        } catch {
+            if error is DeviceConnection.TunnelError {
+                throw EngineError.message("無法建立本機連線。請確認飛航模式與 LocalDevVPN，或改用 Wi‑Fi。")
+            }
+            throw error
+        }
+    }
     var vpnStatus: String = "unknown"
     var wifiStatus: String = "unknown"
 
@@ -693,7 +758,8 @@ final class Engine {
         // The install runs over the loopback tunnel, so require it up front,
         // unless the run can start LocalDevVPN itself (see `ensureNetwork`).
         refreshNetworkStatus()
-        guard !needsFreshPairing || wifiConnected else {
+        let useMobileData = mobileDataEnabled && !wifiConnected
+        guard !needsFreshPairing || wifiConnected || useMobileData else {
             setGuide(Guides.wifi)
             log("⛔️ Wi-Fi is off, and pairing this iPhone needs it. Connect to a Wi-Fi network, then tap Install again.")
             return
@@ -718,6 +784,7 @@ final class Engine {
             return
         }
         resetRun()
+        mobileInstall = useMobileData
         isRunning = true
         log("=== Starting one-click install ===")
         // Its progress outside the app, and background time to carry on there.
@@ -729,11 +796,11 @@ final class Engine {
                 try await ensureNetwork()
                 // The download needs neither the device nor the Apple ID, so it
                 // starts now and runs while those steps do.
-                startPrefetch()
+                if !mobileInstall { startPrefetch() }
                 try await pairAndConnect()
                 // Device work that doesn't need the signed app starts on the fresh
                 // link and runs through sign-in, download and signing.
-                startDevicePreparation()
+                if !mobileInstall { startDevicePreparation() }
                 try await signInStep()
                 try await download()
                 // Signing registers App IDs, which a free Apple ID has few of,
@@ -744,7 +811,7 @@ final class Engine {
                 }
                 // Most of the app is the same signed or not, so that part goes
                 // to the device while signing runs.
-                startPrestage()
+                if !mobileInstall { startPrestage() }
                 try await signApp()
                 // The certificate hand-off is built on the sign queue, which the
                 // install doesn't use, so it's ready once the install is done.
@@ -772,6 +839,7 @@ final class Engine {
                 outcome = .stopped
             }
             stopBackgroundWork()
+            mobileInstall = false
             isRunning = false
             isCancelling = false
             pairingPIN = nil
@@ -922,7 +990,7 @@ final class Engine {
             let (vpn, wifi, detail) = await readNetworkSettled()
             publishNetwork(vpn: vpn, wifi: wifi, vpnText: vpn ? "tunnel up" : "no tunnel")
             // Only a run that pairs needs Wi-Fi; the tunnel is always required.
-            let wifiSatisfied = wifi || !needsFreshPairing
+            let wifiSatisfied = wifi || !needsFreshPairing || mobileInstall
             if wifiSatisfied && vpn {
                 // Install checks this too, but only while a tunnel is up, and
                 // this run may have started it.
@@ -960,6 +1028,23 @@ final class Engine {
     private func pairAndConnect() async throws {
         let path = PairingController.pairingFilePath()
         let reused = fileExistsNonEmpty(path)
+        if mobileInstall {
+            try await prepareMobileTunnel()
+            if reused {
+                pairingFilePath = path
+                setStep(.pair, .done)
+            } else {
+                do { try await pair() }
+                catch is CancellationError { throw CancellationError() }
+                catch {
+                    try Task.checkCancellation()
+                    throw EngineError.message("無法在行動網路模式完成配對。若設定沒有顯示配對入口，請關閉飛航模式，使用 Wi‑Fi 完成一次配對。")
+                }
+            }
+            await ensureLocalNetworkForImportedPairing()
+            try await connect(mobilePrepared: true)
+            return
+        }
         if reused {
             log(importedPairingName == nil
                 ? "Found an existing pairing file — trying it first."
@@ -1050,12 +1135,17 @@ final class Engine {
     }
 
     @MainActor
-    private func connect() async throws {
+    private func connect(mobilePrepared: Bool = false) async throws {
         setStep(.connect, .active)
         setGuide(nil)
         let ip = deviceHost
         let path = pairingFilePath ?? PairingController.pairingFilePath()
-        let device = try await onDeviceQueue { try self.performConnect(ip: ip, pairingPath: path) }
+        let device: ConnectedDevice
+        if mobilePrepared {
+            device = try await openMobileLink(ip: ip, path: path, prepared: true)
+        } else {
+            device = try await onDeviceQueue { try self.performConnect(ip: ip, pairingPath: path) }
+        }
         deviceSummary = device.summary
         deviceUDID = device.udid
         deviceName = device.name
@@ -1079,6 +1169,10 @@ final class Engine {
         log("Pairing file OK (\(size) bytes). Connecting over TCP/RSD \(ip):\(DeviceConnection.rsdPort) …")
         try connection.connect(deviceIP: ip, pairingFilePath: path)
         log("Tunnel + RSD handshake established.")
+        return try readConnectedDevice()
+    }
+
+    private func readConnectedDevice() throws -> ConnectedDevice {
         log(try connection.rsdSummary())
         let info = try connection.deviceInfo()
         var dict: [String: String] = [:]
@@ -2184,12 +2278,14 @@ final class Engine {
         installProgress = 0
         let ip = deviceHost
         let path = pairingFilePath ?? PairingController.pairingFilePath()
+        let useMobileData = mobileInstall
         do {
+            if useMobileData { _ = try await openMobileLink(ip: ip, path: path) }
             try await onDeviceQueue {
                 // iOS drops the idle tunnel during sign-in and signing, and
                 // `isConnected` doesn't detect it, so reconnect first.
                 self.log("Refreshing device link before install (tunnel was idle during sign-in/download/sign) …")
-                try self.connection.connect(deviceIP: ip, pairingFilePath: path)
+                if !useMobileData { try self.connection.connect(deviceIP: ip, pairingFilePath: path) }
                 guard self.connection.isConnected else { throw EngineError.message(L("Device link dropped — reconnect.")) }
                 self.log("Installing signed bundle via AFC + installation_proxy …")
                 try self.connection.installSignedApp(bundlePath: bundle, prestaged: prestaged)
@@ -3295,7 +3391,7 @@ final class Engine {
     /// Bring up the device link for a standalone pairing operation, always with
     /// a fresh tunnel: `isConnected` still reads true after iOS tears one down.
     @MainActor
-    private func ensurePairingConnection() async throws {
+    private func ensurePairingConnection(allowMobile: Bool = false) async throws {
         // No Wi-Fi check: this all runs over the loopback tunnel.
         guard await tunnelUp() else {
             throw EngineError.message(L("LocalDevVPN isn't connected. Connect it, then try again."))
@@ -3313,7 +3409,12 @@ final class Engine {
         }
         pairingFilePath = path
         let ip = deviceHost
-        let device = try await onDeviceQueue { try self.performConnect(ip: ip, pairingPath: path) }
+        let device: ConnectedDevice
+        if mobileDataEnabled && !wifiConnected && allowMobile {
+            device = try await openMobileLink(ip: ip, path: path)
+        } else {
+            device = try await onDeviceQueue { try self.performConnect(ip: ip, pairingPath: path) }
+        }
         deviceSummary = device.summary
         deviceUDID = device.udid
         deviceName = device.name
@@ -3408,8 +3509,12 @@ final class Engine {
     /// Installed apps and all provisioning profiles on the device, fetched
     /// together so the caller can match each app to its profile.
     @MainActor
-    func sideloadedAppInventory() async throws -> (apps: [[String: Any]], profiles: [Data]) {
-        try await ensurePairingConnection()
+    func sideloadedAppInventory(interactive: Bool = false) async throws -> (apps: [[String: Any]], profiles: [Data]) {
+        if !mobileDataEnabled || wifiConnected || interactive {
+            try await ensurePairingConnection(allowMobile: interactive)
+        } else {
+            throw EngineError.message("行動網路模式下，請手動讀取側載 App 清單。")
+        }
         let apps = try await onDeviceQueue { try self.connection.installedAppPlists() }
         let profiles = try await onDeviceQueue { try self.connection.provisioningProfiles() }
         log("Apps: \(apps.count) installed, \(profiles.count) provisioning profile(s) on the device.")
@@ -3433,7 +3538,7 @@ final class Engine {
         guard !normalizedAppleID.isEmpty, !applePassword.isEmpty else {
             throw EngineError.message(L("No Apple ID saved. Add one in Settings › Account."))
         }
-        try await ensurePairingConnection()
+        try await ensurePairingConnection(allowMobile: true)
         try await signIn(updatingChecklist: false, purpose: .refresh)
     }
 
@@ -3461,10 +3566,12 @@ final class Engine {
         defer { Self.discardSignedBundle(at: signed) }
         installProgress = 0
         let ip = deviceHost
+        let useMobileData = mobileDataEnabled && !wifiConnected
+        if useMobileData { _ = try await openMobileLink(ip: ip, path: path) }
         try await onDeviceQueue {
             // iOS may drop the tunnel during signing and `isConnected` doesn't
             // detect it, so reconnect first (same as install).
-            try self.connection.connect(deviceIP: ip, pairingFilePath: path)
+            if !useMobileData { try self.connection.connect(deviceIP: ip, pairingFilePath: path) }
             guard self.connection.isConnected else { throw EngineError.message(L("Device link dropped — reconnect.")) }
             try self.connection.installSignedApp(bundlePath: signed)
         }
