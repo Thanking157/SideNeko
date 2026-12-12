@@ -32,8 +32,7 @@ const URL_BAG: &str = "https://gsa.apple.com/grandslam/GsService2/lookup";
 ///   one client for a whole sign-in is what Apple's own clients send, and a
 ///   Mac on those pages alone is a mix Apple can close. `AppleAccount` falls
 ///   back to the Mac on a bare 403.
-const MAC_CLIENT_INFO: &str =
-    "<Mac15,7> <Mac OS X;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+const MAC_CLIENT_INFO: &str = crate::anisette::remote_v3::CURRENT_MAC_CLIENT_INFO;
 
 /// The URL-bag entries this crate uses.
 const BAG_KEYS: [&str; 5] = [

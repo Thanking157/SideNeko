@@ -64,7 +64,7 @@ const AKD_USER_AGENT: &str = "akd/1.0 CFNetwork/808.1.4";
 /// takes it on a macOS-ADI identity (-20970 for a made-up account, 2026-10-23),
 /// including for provisioning.
 pub const CURRENT_MAC_CLIENT_INFO: &str =
-    "<MacBookPro18,3> <macOS;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+    "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
 const CURRENT_MAC_USER_AGENT: &str = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)";
 
 /// Device and OS of the stock client info of anisette-v3-server and of
@@ -101,7 +101,7 @@ pub fn client_info_to_use(advertised: &AnisetteClientInfo) -> AnisetteClientInfo
     }
     let user_agent = advertised.user_agent.trim();
     AnisetteClientInfo {
-        client_info: client.to_string(),
+        client_info: client.replace("<macOS;", "<Mac OS X;"),
         user_agent: if user_agent.is_empty() { AKD_USER_AGENT } else { user_agent }.to_string(),
     }
 }
@@ -214,13 +214,11 @@ impl Slots {
     /// Whether the identity `key` can sign in reporting `client`. With
     /// `fresh_mac` (a full sign-in, see
     /// `RemoteV3AnisetteProvider::require_current_mac_identity`) and `client`
-    /// a current Mac, only an identity provisioned as one can: one made as the
-    /// macOS-ADI servers' old Mac before 1.6.1 is left for its saved token, and
-    /// the sign-in provisions a new one, as SideStore's "Reset adi.pb" does
-    /// once the client info has changed.
+    /// a current Mac, a full sign-in needs the exact client info used during
+    /// provisioning. Keep older identities available to existing sessions.
     fn fits(&self, key: &str, client: &str, fresh_mac: bool) -> bool {
         !(fresh_mac && is_current_mac(client))
-            || self.provisioned_as.get(key).is_some_and(|c| is_current_mac(c))
+            || self.provisioned_as.get(key).is_some_and(|c| c.trim() == client.trim())
     }
 }
 
@@ -841,13 +839,13 @@ mod tests {
         "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
 
     #[test]
-    fn a_server_made_client_is_kept() {
+    fn the_advertised_client_and_user_agent_are_preserved_except_for_mac_spelling() {
         let used = client_info_to_use(&info(WINDOWS_CLIENT_INFO, "akd/1.0 CFNetwork/808.1.4"));
         assert_eq!(used.client_info, WINDOWS_CLIENT_INFO);
         // A Mac-ADI server that names a current Mac of its own.
         let mac = "<Mac14,2> <macOS;14.6;23G80> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
         let used = client_info_to_use(&info(mac, ""));
-        assert_eq!(used.client_info, mac);
+        assert_eq!(used.client_info, mac.replace("<macOS;", "<Mac OS X;"));
         assert_eq!(used.user_agent, AKD_USER_AGENT);
         let used = client_info_to_use(&info(mac, "akd/1.0 CFNetwork/1568 Darwin/24.0.0"));
         assert_eq!(used.user_agent, "akd/1.0 CFNetwork/1568 Darwin/24.0.0");
@@ -857,6 +855,7 @@ mod tests {
     fn the_macos_adi_servers_old_mac_becomes_a_current_one() {
         let used = client_info_to_use(&info(SIERRA_MAC, "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0"));
         assert_eq!(used.client_info, CURRENT_MAC_CLIENT_INFO);
+        assert!(used.client_info.contains("<Mac OS X;"));
         assert_eq!(used.user_agent, CURRENT_MAC_USER_AGENT);
         let older = "<MacBookPro11,1> <Mac OS X;10.9.5;13F1911> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
         assert_eq!(client_info_to_use(&info(older, "")).client_info, CURRENT_MAC_CLIENT_INFO);
@@ -893,17 +892,22 @@ mod tests {
     }
 
     #[test]
-    fn a_full_mac_sign_in_only_fits_identities_made_as_a_current_mac() {
+    fn a_full_mac_sign_in_only_fits_identities_made_as_the_same_client() {
         let mut slots = Slots::default();
         slots.provisioned_as.insert("current".into(), CURRENT_MAC_CLIENT_INFO.into());
         slots.provisioned_as.insert("windows".into(), WINDOWS_CLIENT_INFO.into());
+        slots.provisioned_as.insert(
+            "old_spelling".into(),
+            CURRENT_MAC_CLIENT_INFO.replace("<Mac OS X;", "<macOS;"),
+        );
         // Everything fits outside a full sign-in that reports a current Mac.
-        for key in ["current", "windows", LEGACY_STATE_KEY] {
+        for key in ["current", "windows", "old_spelling", LEGACY_STATE_KEY] {
             assert!(slots.fits(key, CURRENT_MAC_CLIENT_INFO, false), "{key}");
             assert!(slots.fits(key, WINDOWS_CLIENT_INFO, true), "{key}");
         }
         assert!(slots.fits("current", CURRENT_MAC_CLIENT_INFO, true));
         assert!(!slots.fits("windows", CURRENT_MAC_CLIENT_INFO, true));
+        assert!(!slots.fits("old_spelling", CURRENT_MAC_CLIENT_INFO, true));
         // Made before 1.6.1, so with nothing recorded.
         assert!(!slots.fits(LEGACY_STATE_KEY, CURRENT_MAC_CLIENT_INFO, true));
     }
