@@ -172,6 +172,19 @@ class Pairing(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.dir, "live.json")))
         self.assertEqual([s for s, _ in self.states], ["announcing", "connected", "code", "paired"])
 
+    def test_recovers_after_the_listener_is_closed(self):
+        self.assertTrue(self.a.start())
+        wait(lambda: self.a.sent_once, "the initial announcement")
+        listener = self.a.listener
+        identifier = self.a.identity.identifier
+        listener.close()
+        wait(lambda: self.a.listener is not listener, "the replacement listener")
+        wait(lambda: self.a.listener.fileno() >= 0, "the reopened port")
+        mock_device.pair("127.0.0.1", self.a.listener.getsockname()[1],
+                         lambda: wait(lambda: self.a.code, "the code") or self.a.code)
+        wait(lambda: self.a.state == "paired", "paired after reopening")
+        self.assertEqual(plistlib.loads(self.a.record.to_xml())["identifier"], identifier)
+
     def test_wrong_code_then_a_new_one(self):
         self.a.start()
         d = mock_device.Device("127.0.0.1", self.a.ann.port)

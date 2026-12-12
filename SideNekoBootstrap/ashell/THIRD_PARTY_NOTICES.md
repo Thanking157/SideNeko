@@ -84,3 +84,5 @@ signatures.
 Apple Root CA, Apple Root CA - G3 and the Apple Worldwide Developer Relations
 intermediates G2–G6: Apple's public CA certificates, to complete code-signing
 chains and to trust Apple's servers.
+
+The a-Shell pairing socket recovery adapts the MIT-licensed implementation at siboot commit `899a486`.

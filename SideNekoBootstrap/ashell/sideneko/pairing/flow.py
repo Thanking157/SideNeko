@@ -61,9 +61,18 @@ def run(on_event, cancelled=None):
         elif st in ("paired", "failed", "stopped"):
             done.set()
 
+    broadcast_stages = {
+        "announcement sent": "配對廣播：已交給系統傳送，等待設定連入",
+        "announcement restarted": "配對廣播：已重建網路連線並重新廣播",
+        "announcement send failures": "配對廣播：連續傳送失敗，準備重新廣播",
+        "announcement listener failures": "配對廣播：無法接受連線，準備重建連接埠",
+    }
+
     def pairing_log(message):
         log("pair: %s" % message)
-        if message in {"waiting for M1", "waiting for M3", "M3 received", "M4 sent",
+        if message in broadcast_stages:
+            stage(broadcast_stages[message])
+        elif message in {"waiting for M1", "waiting for M3", "M3 received", "M4 sent",
                        "waiting for M5", "M5 received", "M6 sent: paired"}:
             stage("配對握手：" + message)
         elif message.startswith("a-Shell was suspended"):
@@ -81,7 +90,7 @@ def run(on_event, cancelled=None):
             if cancelled is not None and cancelled.is_set():
                 raise Failed(CANCELLED)
             waited = time.monotonic() - started
-            if waited > LOCAL_NETWORK_WAIT and ann.state == "announcing" and not any(w.sent for w in ann.ways):
+            if waited > LOCAL_NETWORK_WAIT and ann.state == "announcing" and not ann.sent_once:
                 log("pair: nothing could be sent (%s): no Local Network access" % "; ".join(
                     w.last_error for w in ann.ways if w.last_error))
                 raise Failed(LOCAL_NETWORK)

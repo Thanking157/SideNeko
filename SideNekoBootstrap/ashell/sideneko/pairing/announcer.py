@@ -42,12 +42,12 @@ def new_code():
     return "%06d" % random.SystemRandom().randrange(1000000)
 
 
-def listen():
+def listen(preferred_port=None):
     """A TCP listener on every address (IPv6 dual-stack when there is IPv6),
-    on a random port from 49200 to 61199."""
+    on the previously announced port if available, otherwise a random port from 49200 to 61199."""
     last = None
-    for _ in range(30):
-        port = random.randint(49200, 61199)
+    for attempt in range(30):
+        port = preferred_port if attempt == 0 and preferred_port else random.randint(49200, 61199)
         for family in (socket.AF_INET6, socket.AF_INET):
             s = None
             try:
@@ -97,6 +97,9 @@ class Announcer:
         self.worker = None
         self.connection_lock = threading.Lock()
         self.started = 0.0
+        self.fast_since = 0.0
+        self.renew = threading.Event()
+        self.sent_once = False
 
     def _set(self, state, text=""):
         self.state = state
@@ -113,57 +116,119 @@ class Announcer:
             self.error = "no Wi-Fi IPv4 address: join Wi-Fi"
             self._set("failed", self.error)
             return False
-        for wid in self.way_ids:
-            w = ways.Way(net, wid)
-            try:
-                w.open()
-                self.ways.append(w)
-            except (OSError, ValueError) as e:
-                self.log("way %s not used: %s" % (wid, ways.err_text(e) if isinstance(e, OSError) else e))
+        self.ways = self._open_ways(net)
         if not self.ways:
             self.error = "no way to announce on this network"
             self._set("failed", self.error)
             return False
+        try:
+            self.listener = listen()
+        except OSError:
+            self.error = "無法開啟配對連接埠，請重新開始配對。"
+            for way in self.ways:
+                way.close()
+            self._set("failed", self.error)
+            return False
         self.identity = identity.HostIdentity.generate()
-        self.listener = listen()
-        port = self.listener.getsockname()[1]
-        label = "sideneko-%s.local" % self.identity.identifier.lower().replace("-", "")[:8]
-        self.ann = mdns.Announcement(SERVICE, self.identity.identifier, label, [net.ip], port,
-                                     self.identity.txt(self.name))
-        self._remember()
-        self.started = time.time()
-        self.log("announcing “%s” on port %d through %s; A %s, TTL %d s" % (
-            self.name, port, ", ".join(w.id for w in self.ways), net.ip, self.ttl))
+        self.label = "sideneko-%s.local" % self.identity.identifier.lower().replace("-", "")[:8]
+        self._announcement(net.ip)
+        self.started = self.fast_since = time.monotonic()
         self._set("announcing")
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
         threading.Thread(target=self._watch, daemon=True).start()
         return True
 
-    # -- the loop ---------------------------------------------------------------------
+    def _open_ways(self, net):
+        opened = []
+        for wid in self.way_ids:
+            way = ways.Way(net, wid)
+            try:
+                way.open()
+                opened.append(way)
+            except (OSError, ValueError) as error:
+                self.log("way %s not used: %s" % (wid, error))
+        return opened
+
+    def _announcement(self, ip):
+        port = self.listener.getsockname()[1]
+        self.ann = mdns.Announcement(SERVICE, self.identity.identifier, self.label, [ip], port,
+                                     self.identity.txt(self.name))
+        self._remember()
 
     def _send(self, ttl):
         packet = self.ann.packet(ttl)
-        for w in self.ways:
-            err = w.send(packet)
-            if err and w.failed == 1:
-                self.log("way %s: %s" % (w.id, err))
+        sent = False
+        for way in self.ways:
+            before = way.sent
+            error = way.send(packet)
+            sent = sent or way.sent > before
+            if error and way.failed == 1:
+                self.log("way %s: %s" % (way.id, error))
+        if ttl and sent and not self.sent_once:
+            self.sent_once = True
+            self.log("announcement sent")
+        return sent
+
+    def _reopen(self):
+        net = ways.Net(self.info or netinfo.discover())
+        fresh = self._open_ways(net) if net.ip else []
+        if not fresh:
+            return False
+        self.listener.close()
+        try:
+            self.listener = listen(self.ann.port)
+        except OSError:
+            for way in fresh:
+                way.close()
+            return False
+        for way in self.ways:
+            way.close()
+        self.ways = fresh
+        self._announcement(net.ip)
+        self.fast_since = time.monotonic()
+        self.log("announcement restarted")
+        return True
 
     def _loop(self):
-        due = 0.0
+        due = next_renew = 0.0
+        misses = accept_failures = 0
         try:
             while not self.stop_flag.is_set():
-                now = time.time()
+                now = time.monotonic()
+                if self.renew.is_set() and now >= next_renew:
+                    self.renew.clear()
+                    next_renew = now + 3
+                    if self._reopen():
+                        due = misses = accept_failures = 0
+                    else:
+                        self.renew.set()
+                        self.stop_flag.wait(0.2)
+                        continue
                 if now >= due:
-                    self._send(self.ttl)
-                    due = now + (1.0 if now - self.started < FAST_FOR else self.interval)
-                for w in self.ways:
-                    w.drain()
-                if not select.select([self.listener], [], [], 0.2)[0]:
-                    continue
+                    if self._send(self.ttl):
+                        misses = 0
+                    else:
+                        misses += 1
+                        if misses == 3:
+                            self.log("announcement send failures")
+                            self.renew.set()
+                    due = now + (1.0 if now - self.fast_since < FAST_FOR else self.interval)
+                for way in self.ways:
+                    way.drain()
                 try:
-                    conn, addr = self.listener.accept()
-                except OSError:
+                    ready = select.select([self.listener], [], [], 0.2)[0]
+                    if not ready:
+                        accept_failures = 0
+                        continue
+                    conn, _ = self.listener.accept()
+                    accept_failures = 0
+                except (OSError, ValueError):
+                    accept_failures += 1
+                    if accept_failures == 3:
+                        self.log("announcement listener failures")
+                        self.renew.set()
+                    self.stop_flag.wait(0.2)
                     continue
                 with self.connection_lock:
                     if self.stop_flag.is_set() or self.connection is not None:
@@ -218,15 +283,16 @@ class Announcer:
     def _paired(self, peer):
         self.peer = peer
         self.record = identity.PairingRecord(self.identity, peer)
-        self.log("paired with %s (%s) in %.1f s" % (peer.name, peer.model, time.time() - self.started))
+        self.log("paired with %s (%s) in %.1f s" % (peer.name, peer.model, time.monotonic() - self.started))
         self._set("paired", peer.name)
         self.stop_flag.set()
 
     def _watch(self):
-        last = time.time()
+        last = time.monotonic()
         while not self.stop_flag.wait(1.0):
-            now = time.time()
+            now = time.monotonic()
             if now - last > 3.5:
+                self.renew.set()
                 self.log("a-Shell was suspended for %.0f s: nothing was announced meanwhile" % (now - last - 1))
             last = now
 
