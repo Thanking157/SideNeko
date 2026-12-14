@@ -56,9 +56,9 @@ struct Guide: Hashable {
 
 /// What signing a custom IPA costs in App IDs, shown before it's signed.
 struct AppIDCost: Hashable {
-    /// The App IDs signing would register: the app's, if the Apple ID doesn't
-    /// have it yet. Extensions are signed with the app's profile and need none.
+    /// New IDs for the phone app, Watch apps and their extensions.
     let newIDs: [String]
+    let hasWatch: Bool
     /// How many more Apple allows now; nil when it doesn't say.
     let available: Int?
     /// The limit, 10 a week for a free Apple ID; nil when Apple doesn't say.
@@ -2074,7 +2074,7 @@ final class Engine {
         setStep(.sign, .active)
         let cost: AppIDCost
         do {
-            cost = try await onSignQueue { try self.performAppIDQuota(session: session, bundleID: bundleID) }
+            cost = try await onSignQueue { try self.performAppIDQuota(session: session, bundleID: bundleID, ipa: URL(fileURLWithPath: ipa)) }
         } catch {
             log("⚠️ Couldn't check this Apple ID's App IDs (\(short(error))); signing goes ahead.")
             return
@@ -2110,7 +2110,7 @@ final class Engine {
         }
     }
 
-    private func performAppIDQuota(session: OpaquePointer, bundleID: String) throws -> AppIDCost {
+    private func performAppIDQuota(session: OpaquePointer, bundleID: String, ipa: URL) throws -> AppIDCost {
         struct Quota: Decodable {
             let new_ids: [String]
             let available: Int?
@@ -2119,7 +2119,9 @@ final class Engine {
         }
         var json: UnsafeMutablePointer<CChar>?
         var error: UnsafeMutablePointer<CChar>?
-        let rc = si_appid_quota(session, bundleID, &json, &error)
+        let watchIDs = IPALibrary.watchIdentifiers(in: ipa)
+        let request = try JSONEncoder().encode([bundleID] + watchIDs)
+        let rc = si_appid_quota(session, String(decoding: request, as: UTF8.self), &json, &error)
         guard rc == 0 else {
             let msg = error.map { String(cString: $0) } ?? "rc=\(rc)"
             error.map { si_string_free($0) }
@@ -2128,7 +2130,7 @@ final class Engine {
         let text = json.map { String(cString: $0) } ?? ""
         json.map { si_string_free($0) }
         let quota = try JSONDecoder().decode(Quota.self, from: Data(text.utf8))
-        return AppIDCost(newIDs: quota.new_ids, available: quota.available, limit: quota.max,
+        return AppIDCost(newIDs: quota.new_ids, hasWatch: !watchIDs.isEmpty, available: quota.available, limit: quota.max,
                          nextExpiry: quota.next_expiry.map(Date.init(timeIntervalSince1970:)))
     }
 

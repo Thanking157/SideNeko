@@ -16,6 +16,7 @@ pub struct Bundle {
     pub bundle_dir: PathBuf,
 
     app_extensions: Vec<Bundle>,
+    pub watch_apps: Vec<Bundle>,
     frameworks: Vec<Bundle>,
     _libraries: Vec<String>,
 }
@@ -53,6 +54,18 @@ impl Bundle {
         let mut app_extensions = child_bundles(&bundle_path, "PlugIns", None)?;
         app_extensions.extend(child_bundles(&bundle_path, "Extensions", Some("appex"))?);
 
+        let mut watch_apps = Vec::new();
+        let watch_dir = bundle_path.join("Watch");
+        if watch_dir.is_dir() && !watch_dir.is_symlink() {
+            for entry in fs::read_dir(watch_dir).context("無法讀取 Watch App 目錄")? {
+                let entry = entry.context("無法讀取 Watch App")?;
+                if entry.path().extension().is_some_and(|ext| ext == "app")
+                    && entry.file_type()?.is_dir()
+                {
+                    watch_apps.push(Bundle::new(entry.path()).context("無法讀取 Watch App 資訊")?);
+                }
+            }
+        }
         let frameworks = child_bundles(&bundle_path, "Frameworks", None)?;
 
         // Find all .dylib files in the bundle directory (recursive)
@@ -62,6 +75,7 @@ impl Bundle {
             app_info,
             bundle_dir: bundle_path,
             app_extensions,
+            watch_apps,
             frameworks,
             _libraries: libraries,
         })
@@ -138,6 +152,7 @@ impl Bundle {
             app_info: Dictionary::new(),
             bundle_dir: dylib_path,
             app_extensions: Vec::new(),
+            watch_apps: Vec::new(),
             frameworks: Vec::new(),
             _libraries: Vec::new(),
         }
@@ -151,7 +166,7 @@ impl Bundle {
     }
 
     fn collect_nested_bundles_into(&self, bundles: &mut Vec<Bundle>) {
-        for bundle in &self.app_extensions {
+        for bundle in self.app_extensions.iter().chain(&self.watch_apps) {
             bundles.push(bundle.clone());
             bundle.collect_nested_bundles_into(bundles);
         }
@@ -372,6 +387,7 @@ pub(crate) mod tests {
             app_info,
             bundle_dir: PathBuf::new(),
             app_extensions: Vec::new(),
+            watch_apps: Vec::new(),
             frameworks: Vec::new(),
             _libraries: Vec::new(),
         }

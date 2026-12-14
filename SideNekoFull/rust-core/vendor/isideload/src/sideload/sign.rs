@@ -29,6 +29,7 @@ pub fn sign(
     app: &mut Application,
     cert_identity: &CertificateIdentity,
     provisioning_profile: &Profile,
+    watch_profiles: &[(String, Profile)],
     special: &Option<SpecialApp>,
     team: &DeveloperTeam,
 ) -> Result<(), Report> {
@@ -57,6 +58,13 @@ pub fn sign(
         settings
             .entitlements_by_bundle_id
             .insert(bundle_id, entitlements.clone());
+    }
+
+    for (id, watch_profile) in watch_profiles {
+        let der: &[u8] = watch_profile.encoded_profile.as_ref();
+        let profile = ProvisioningProfile::parse(der).context("無法解析 Watch 描述檔")?;
+        settings.embedded_mobileprovisions_by_bundle_id.insert(id.clone(), der);
+        settings.entitlements_by_bundle_id.insert(id.clone(), profile.entitlements().clone());
     }
 
     info!(

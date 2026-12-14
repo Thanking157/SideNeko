@@ -261,8 +261,8 @@ int32_t si_account_config(SignSession *session,
                           char **out_error);
 
 // What signing an app would cost in App IDs, asked before si_sign_ipa so the
-// user can decide. `bundle_id` is the main app's bundle id as the IPA has it;
-// extensions are signed with the main app's profile and need no App ID. BLOCKS;
+// user can decide. Pass the original phone ID or a JSON array of original
+// IDs, phone first followed by Watch apps and their extensions. BLOCKS;
 // lists the team's App IDs and registers nothing. On success *out_json is a heap
 // JSON object: {new_ids: [the App ID si_sign_ipa would register, team suffix
 // included; empty if the team has it], available: <how many more Apple allows

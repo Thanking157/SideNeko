@@ -1205,6 +1205,9 @@ struct InstallPopup: View {
             }
             return text
         }
+        if cost.hasWatch {
+            return "偵測到 Watch App。SideNeko 會同步更新配對識別碼，並分別簽署手錶 App 和延伸功能。這次需新增 \(cost.cost) 個 App ID。"
+        }
         if cost.cost == 0 {
             return L("Your Apple ID already has every App ID this app needs, so installing it uses none.")
         }

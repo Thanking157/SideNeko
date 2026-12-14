@@ -2069,6 +2069,26 @@ extension IPALibrary {
         }
     }
 
+    /// Identifiers that require separate profiles, in addition to the iPhone app.
+    static func watchIdentifiers(in url: URL) -> [String] {
+        guard let files = archiveFiles(at: url) else { return [] }
+        return files.compactMap { file in
+            let path = file.path.split(separator: "/")
+            guard path.count == 5 || path.count == 7, path[0] == "Payload",
+                  path[1].hasSuffix(".app"), path[2] == "Watch", path[3].hasSuffix(".app"),
+                  path.last == "Info.plist" else { return nil }
+            if path.count == 7 {
+                guard ["PlugIns", "Extensions"].contains(String(path[4])),
+                      path[5].hasSuffix(".appex") else { return nil }
+            }
+            guard file.size < 4 << 20, file.entry.compressedSize < 4 << 20,
+                  let data = contents(of: file, in: url),
+                  let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+            else { return nil }
+            return info["CFBundleIdentifier"] as? String
+        }
+    }
+
     /// A file's uncompressed bytes, or nil if they can't be read.
     static func contents(of file: ArchiveFile, in url: URL) -> Data? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }

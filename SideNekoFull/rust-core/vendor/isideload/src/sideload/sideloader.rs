@@ -227,6 +227,16 @@ impl Sideloader {
                     )
                 })?;
 
+            let mut watch_ids = Vec::new();
+            for watch in &app.bundle.watch_apps {
+                for target in std::iter::once(watch).chain(watch.app_extensions()) {
+                    let id = target.bundle_identifier().ok_or_else(|| report!("Watch 元件缺少識別碼"))?;
+                    let registered = app_ids.iter().find(|item| item.identifier == id)
+                        .ok_or_else(|| report!("找不到 Watch 元件的 App ID：{id}"))?;
+                    watch_ids.push(registered.clone());
+                }
+            }
+            app_ids.retain(|item| item.identifier == main_app_id_str);
             // Each App ID is configured on its own session, all at once.
             try_join_all(app_ids.iter_mut().map(|app_id| {
                 let mut session = app_id_session.clone();
@@ -256,10 +266,10 @@ impl Sideloader {
             .await?;
 
             info!("App IDs configured");
-            Ok::<_, Report>((app, special, group_identifier, main_app_id))
+            Ok::<_, Report>((app, special, group_identifier, main_app_id, watch_ids))
         };
 
-        let ((), cert_identity, (mut app, special, group_identifier, main_app_id)) =
+        let ((), cert_identity, (mut app, special, group_identifier, main_app_id, watch_ids)) =
             try_join3(registration, certificate, bundle).await?;
 
         // The profile has to come after the device and App IDs are set up; the
@@ -288,6 +298,17 @@ impl Sideloader {
         )
         .await?;
 
+        let mut watch_profiles = Vec::new();
+        for target in watch_ids {
+            let profile = dev_session.download_team_provisioning_profile(&team, &target, None)
+                .await.context(format!("無法取得 Watch 元件 {} 的描述檔", target.identifier))?;
+            watch_profiles.push((target.identifier, profile));
+        }
+        for watch in &app.bundle.watch_apps {
+            for target in std::iter::once(watch).chain(watch.app_extensions()) {
+                target.write_info()?;
+            }
+        }
         app.bundle.write_info()?;
         for ext in app.bundle.app_extensions_mut() {
             ext.write_info()?;
@@ -304,6 +325,7 @@ impl Sideloader {
             &mut app,
             &cert_identity,
             &provisioning_profile,
+            &watch_profiles,
             &special,
             &team,
         )

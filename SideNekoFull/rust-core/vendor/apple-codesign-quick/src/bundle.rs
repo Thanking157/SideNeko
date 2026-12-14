@@ -189,10 +189,11 @@ impl Bundle {
             ("Frameworks", None),
             ("PlugIns", None),
             ("Extensions", Some("appex")),
+            ("Watch", Some("app")),
         ];
         for (folder, extension) in folders {
             let dir = self.path.join(folder);
-            if !dir.exists() {
+            if !dir.is_dir() || dir.is_symlink() {
                 continue;
             }
 
@@ -649,6 +650,8 @@ mod tests {
         write_bundle("", "com.example.app", Some("App"));
         write_bundle("PlugIns/Widget.appex", "com.example.app.Widget", Some("Widget"));
         write_bundle("Extensions/Kit.appex", "com.example.app.Kit", Some("Kit"));
+        write_bundle("Watch/W.app", "com.example.app.W", Some("Watch"));
+        write_bundle("Watch/W.app/PlugIns/E.appex", "com.example.app.W.E", Some("Extension"));
         write_bundle("Extensions/Strings.bundle", "org.example.Strings", None);
 
         let entitlements = |bundle_id: &str| {
@@ -660,7 +663,7 @@ mod tests {
         let profile = b"extension profile".as_slice();
         let mut settings =
             BundleSigningSettings::new("TEAMID", entitlements("com.example.app"), None);
-        for bundle_id in ["com.example.app.Widget", "com.example.app.Kit"] {
+        for bundle_id in ["com.example.app.Widget", "com.example.app.Kit", "com.example.app.W", "com.example.app.W.E"] {
             settings
                 .entitlements_by_bundle_id
                 .insert(bundle_id.to_string(), entitlements(bundle_id));
@@ -670,6 +673,12 @@ mod tests {
         }
         sign_bundle(&root, &settings).unwrap();
 
+        for (path, id) in [("Watch/W.app/Watch", "com.example.app.W"),
+                           ("Watch/W.app/PlugIns/E.appex/Extension", "com.example.app.W.E")] {
+            let binary = fs::read(root.join(path)).unwrap();
+            let identifier = format!("<string>TEAMID.{id}</string>");
+            assert!(binary.windows(identifier.len()).any(|bytes| bytes == identifier.as_bytes()));
+        }
         let kit = root.join("Extensions/Kit.appex");
         let kit_executable = fs::read(kit.join("Kit")).unwrap();
         let contains = |needle: &[u8]| {
@@ -699,6 +708,9 @@ mod tests {
             Some(signed_sha256.to_vec())
         );
         for relative in [
+            "Watch/W.app/Watch",
+            "Watch/W.app/PlugIns/E.appex/Extension",
+            "Watch/W.app/embedded.mobileprovision",
             "Extensions/Kit.appex/Info.plist",
             "Extensions/Kit.appex/embedded.mobileprovision",
             "Extensions/Kit.appex/_CodeSignature/CodeResources",

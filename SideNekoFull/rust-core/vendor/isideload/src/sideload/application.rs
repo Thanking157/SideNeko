@@ -25,6 +25,18 @@ pub struct Application {
     //pub temp_path: PathBuf,
 }
 
+/// Keep the suffix of an embedded watch target under the newly signed phone ID.
+pub fn watch_identifier(id: &str, original: &str, signed: &str) -> Result<String, Report> {
+    for prefix in [signed, original] {
+        if let Some(suffix) = id.strip_prefix(prefix).and_then(|s| s.strip_prefix('.'))
+            && !suffix.is_empty()
+        {
+            return Ok(format!("{signed}.{suffix}"));
+        }
+    }
+    bail!("Watch App 識別碼 {id} 缺少主程式前綴 {original}，無法判斷簽署目標。")
+}
+
 impl Application {
     pub fn new(path: PathBuf) -> Result<Self, Report> {
         if !path.exists() {
@@ -163,22 +175,46 @@ impl Application {
                 }
             }
         }
+        for watch in &mut self.bundle.watch_apps {
+            let old = watch.bundle_identifier().ok_or_else(|| report!("Watch App 缺少識別碼"))?;
+            let id = watch_identifier(old, main_app_bundle_id, main_app_id_str)?;
+            watch.set_bundle_identifier(&id);
+            watch.app_info.insert("WKCompanionAppBundleIdentifier".into(), main_app_id_str.into());
+            for ext in watch.app_extensions_mut() {
+                let old = ext.bundle_identifier().ok_or_else(|| report!("Watch 延伸功能缺少識別碼"))?;
+                let new_id = watch_identifier(old, main_app_bundle_id, main_app_id_str)?;
+                ext.set_bundle_identifier(&new_id);
+                if ext.app_info.contains_key("WKAppBundleIdentifier") {
+                    ext.app_info.insert("WKAppBundleIdentifier".into(), id.clone().into());
+                }
+                if let Some(extension) = ext.app_info.get_mut("NSExtension").and_then(plist::Value::as_dictionary_mut) {
+                    let is_watchkit = extension.get("NSExtensionPointIdentifier")
+                        .and_then(plist::Value::as_string) == Some("com.apple.watchkit");
+                    if let Some(attributes) = extension.get_mut("NSExtensionAttributes")
+                        .and_then(plist::Value::as_dictionary_mut)
+                        && (is_watchkit || attributes.contains_key("WKAppBundleIdentifier"))
+                    {
+                        attributes.insert("WKAppBundleIdentifier".into(), id.clone().into());
+                    }
+                }
+            }
+        }
         self.bundle.set_bundle_identifier(main_app_id_str);
 
         Ok(())
     }
 
-    /// Registers the main app's App ID if the team doesn't have it yet. App
-    /// extensions get none: `sign` signs each one with the main app's profile
-    /// and entitlements, so an App ID of their own would go unused and still
-    /// count against a free Apple ID's 10 a week. Upstream's
-    /// `ExtensionsBehavior::ReuseMain` (fc7a81a, iLoader 2.4.0).
+    /// Phone extensions share the phone profile. Each watch target needs its own.
     pub async fn register_app_ids(
         &self,
         dev_session: &mut DeveloperSession,
         team: &DeveloperTeam,
     ) -> Result<Vec<AppId>, Report> {
-        let bundles_with_app_id = [&self.bundle];
+        let mut bundles_with_app_id = vec![&self.bundle];
+        for watch in &self.bundle.watch_apps {
+            bundles_with_app_id.push(watch);
+            bundles_with_app_id.extend(watch.app_extensions());
+        }
 
         let list_app_ids_response = dev_session
             .list_app_ids(team, None)
@@ -221,7 +257,7 @@ impl Application {
         } else {
             for bundle in app_ids_to_register {
                 let id = bundle.bundle_identifier().unwrap_or("");
-                let name = bundle.bundle_name().unwrap_or("");
+                let name = bundle.bundle_name().filter(|name| !name.is_empty()).unwrap_or(id);
                 dev_session.add_app_id(team, name, id, None).await?;
             }
             dev_session.list_app_ids(team, None).await?.app_ids
@@ -515,6 +551,36 @@ mod tests {
         // reason to refuse the app.
         assert_eq!(id_on_disk("Extensions/Strings.bundle"), "org.example.Strings");
         assert_eq!(id_on_disk("Frameworks/Flutter.framework"), "io.flutter.flutter");
+    }
+
+    #[test]
+    fn watch_and_extension_point_to_the_resigned_parents() {
+        let mut test = TestApp::new(&[("CFBundleIdentifier", "com.example.app")]);
+        let root = test.app.bundle.bundle_dir.clone();
+        let watch = root.join("Watch/W.app");
+        let ext = watch.join("PlugIns/E.appex");
+        std::fs::create_dir_all(&ext).unwrap();
+        let mut info = plist::Dictionary::new();
+        info.insert("CFBundleIdentifier".into(), "com.example.app.watch".into());
+        info.insert("WKCompanionAppBundleIdentifier".into(), "com.example.app".into());
+        plist::to_file_binary(watch.join("Info.plist"), &info).unwrap();
+        let mut attrs = plist::Dictionary::new();
+        attrs.insert("WKAppBundleIdentifier".into(), "com.example.app.watch".into());
+        let mut extension = plist::Dictionary::new();
+        extension.insert("NSExtensionAttributes".into(), attrs.into());
+        let mut info = plist::Dictionary::new();
+        info.insert("CFBundleIdentifier".into(), "com.example.app.watch.ext".into());
+        info.insert("NSExtension".into(), extension.into());
+        plist::to_file_xml(ext.join("Info.plist"), &info).unwrap();
+        test.app.bundle = Bundle::new(root).unwrap();
+        test.app.update_bundle_id("com.example.app", "com.example.app.TEAM").unwrap();
+        let watch = &test.app.bundle.watch_apps[0];
+        assert_eq!(watch.bundle_identifier(), Some("com.example.app.TEAM.watch"));
+        assert_eq!(watch.app_info["WKCompanionAppBundleIdentifier"].as_string(), Some("com.example.app.TEAM"));
+        let ext = &watch.app_extensions()[0];
+        assert_eq!(ext.bundle_identifier(), Some("com.example.app.TEAM.watch.ext"));
+        let attrs = ext.app_info["NSExtension"].as_dictionary().unwrap()["NSExtensionAttributes"].as_dictionary().unwrap();
+        assert_eq!(attrs["WKAppBundleIdentifier"].as_string(), watch.bundle_identifier());
     }
 
     #[test]

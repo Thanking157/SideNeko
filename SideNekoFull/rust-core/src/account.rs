@@ -605,8 +605,7 @@ pub unsafe fn account_config(
 /// What signing an app would cost in App IDs, for the confirmation before it.
 #[derive(Serialize, Debug, PartialEq)]
 struct AppIdQuota {
-    /// The identifiers `sign_app` would register: the main app's, unless the
-    /// team has it already. Extensions don't get one.
+    /// Missing identifiers for the phone app and embedded watch targets.
     new_ids: Vec<String>,
     /// How many more Apple says the team can register now. None when Apple
     /// doesn't say or reports a negative number (`register_app_ids` skips its
@@ -645,6 +644,25 @@ fn app_id_quota(bundle_id: &str, team_id: &str, listing: &ListAppIdsResponse) ->
     }
 }
 
+/// Accept the original single identifier or a JSON array with the phone ID first.
+fn target_quota(request: &str, team: &str, listing: &ListAppIdsResponse) -> Result<AppIdQuota, String> {
+    if !request.starts_with('[') {
+        return Ok(app_id_quota(request, team, listing));
+    }
+    let ids: Vec<String> = serde_json::from_str(request).map_err(|e| e.to_string())?;
+    let (phone, watches) = ids.split_first().ok_or("缺少主程式識別碼")?;
+    let mut quota = app_id_quota(phone, team, listing);
+    let signed = format!("{phone}.{team}");
+    for watch in watches {
+        let id = isideload::sideload::application::watch_identifier(watch, phone, &signed)
+            .map_err(|e| e.to_string())?;
+        if !listing.app_ids.iter().any(|a| a.identifier == id) && !quota.new_ids.contains(&id) {
+            quota.new_ids.push(id);
+        }
+    }
+    Ok(quota)
+}
+
 /// Set `*out_json` to the [`AppIdQuota`] for signing an app whose main bundle
 /// ID is `bundle_id`. Lists the team's App IDs, as signing does first;
 /// registers nothing.
@@ -681,7 +699,7 @@ pub unsafe fn appid_quota(
                 .list_app_ids(&team, None)
                 .await
                 .map_err(|e| format!("list app IDs failed: {}", report_text(&e)))?;
-            let quota = app_id_quota(&bundle_id, &team.team_id, &listing);
+            let quota = target_quota(&bundle_id, &team.team_id, &listing)?;
             tracing::info!(
                 "App IDs: {} new for this app, {:?} of {:?} available",
                 quota.new_ids.len(),
@@ -1014,6 +1032,16 @@ mod app_id_quota_tests {
 
     fn listing(app_ids: Vec<AppId>, available: Option<i64>) -> ListAppIdsResponse {
         ListAppIdsResponse { app_ids, max_quantity: Some(10), available_quantity: available }
+    }
+
+    #[test]
+    fn watch_quota_excludes_registered_targets() {
+        let quota = target_quota(
+            r#"["a.b","a.b.watch","a.b.watch.ext"]"#,
+            "TEAM",
+            &listing(vec![app_id("a.b.TEAM.watch", None)], Some(3)),
+        ).unwrap();
+        assert_eq!(quota.new_ids, ids(&["a.b.TEAM", "a.b.TEAM.watch.ext"]));
     }
 
     #[test]

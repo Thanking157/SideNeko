@@ -1236,12 +1236,20 @@ final class DeviceConnection {
 
     // MARK: Install (AFC upload to /PublicStaging + installation_proxy)
 
+    private static func shouldRetryUpload(_ error: Error) -> Bool {
+        let message = String(describing: error)
+        let permanent = ["InvalidCompanionAppBundleIdentifier", "WKCompanionAppBundleIdentifier",
+                         "InvalidWatchKitApp", "InvalidWatchKitExtension", "InvalidBundleIdentifier",
+                         "MismatchedApplicationIdentifierEntitlement"]
+        return !Engine.isAppLimitError(message) && !permanent.contains { message.localizedCaseInsensitiveContains($0) }
+    }
+
     /// Upload a signed `.app` bundle to /PublicStaging and install it over RSD.
     ///
     /// With `prestaged`, the files signing left unchanged are already there and
     /// only the rest is sent. Should that install fail, the whole bundle is
-    /// uploaded and installed once more — unless installd refused the app for
-    /// the free account's app limit, which a second upload wouldn't change.
+    /// uploaded and installed once more — unless the failure is a persistent
+    /// bundle identity mismatch or the free account’s app limit.
     func installSignedApp(bundlePath: String, prestaged: PrestagedBundle? = nil) throws {
         let remoteRoot = "/PublicStaging/\((bundlePath as NSString).lastPathComponent)"
         guard let prestaged, prestaged.remoteRoot == remoteRoot else {
@@ -1249,7 +1257,7 @@ final class DeviceConnection {
         }
         do {
             try uploadAndInstall(bundlePath, to: remoteRoot, prestaged: prestaged)
-        } catch where !Engine.isAppLimitError(String(describing: error)) {
+        } catch where Self.shouldRetryUpload(error) {
             Engine.shared.log("⚠️ Install with the files staged ahead of signing failed (\(error)). Uploading the whole app and installing again …")
             try uploadAndInstall(bundlePath, to: remoteRoot, prestaged: nil)
         }
