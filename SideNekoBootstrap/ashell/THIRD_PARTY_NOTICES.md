@@ -1,5 +1,10 @@
 # SideNeko Python bootstrap notices
 
+The WireGuard responder, TCP loopback check and interoperability tests
+adapt [siboot](https://github.com/FrizzleM/siboot) 2.6.1 (ab05266) by FrizzleM.
+The LAN selection also incorporates BariStore 1.3.4 via siboot X.
+SideNeko adapts the installer lifecycle, error handling and network selection.
+
 This source distribution adapts [siboot](https://github.com/FrizzleM/siboot)
 2.0.1 at `a9317226dd1ade6b457f193580f43520baeafd8e`. The original siboot code
 is MIT, with its copyright and permission notice in `LICENSE-SIBOOT-MIT`.

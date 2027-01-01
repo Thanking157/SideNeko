@@ -45,14 +45,14 @@ SideNeko 是我製作的一款免費、非商業、開源的 iOS / iPadOS 側載
 ## 📲 安裝 SideNeko v1.1
 
 在要安裝的 iPhone 或 iPad 上開啟 [SideNeko 安裝網站](https://thanking157.github.io/SideNeko/#guide)。
-需要 iOS／iPadOS 27 以上、Wi-Fi、開發者模式、LocalDevVPN，以及 a-Shell 或 a-Shell mini。
+需要 iOS／iPadOS 27 以上、Wi-Fi、開發者模式、WireGuard 或已安裝的 LocalDevVPN，以及 a-Shell 或 a-Shell mini。
 
 ```sh
 curl -fsSL https://thanking157.github.io/SideNeko/bootstrap.sh | sh
 ```
 
-1. 在 LocalDevVPN 點 **Connect**，在 a-Shell 貼上指令並允許本機網路存取。
-2. 在 a-Shell 內的頁面點 **安裝 SideNeko**。如果顯示 **通道未連線**，連線後點 **重新檢查**。
+1. 在 WireGuard 點「＋」匯入 [Loopback.conf](https://thanking157.github.io/SideNeko/Loopback.conf) 並開啟，或在 LocalDevVPN 點 **Connect**。在 a-Shell 貼上指令並允許本機網路存取。
+2. 在 a-Shell 內的頁面點 **安裝 SideNeko**。如果顯示 **通道未連線**，可先下載 IPA，再切回本機 VPN 點 **重新檢查**。
 3. 首次安裝時點 **開始配對**，開啟「設定 › 隱私權與安全性 › 開發者模式 › 與 SideNeko 配對」，輸入裝置密碼及子母畫面的配對碼。
 4. 回到 a-Shell，依提示登入 Apple 帳號並完成 2FA。保持 a-Shell 在前景直到簽署及安裝完成。
 5. 首次安裝後，在「設定 › 一般 › VPN 與裝置管理」信任自己的 Apple 帳號開發者憑證。

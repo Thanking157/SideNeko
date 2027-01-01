@@ -297,6 +297,9 @@ final class Engine {
 
     @MainActor
     private func prepareMobileTunnel() async throws {
+        guard !usesWireGuard else {
+            throw EngineError.message("行動網路模式需要 LocalDevVPN。請切換 VPN 或連上 Wi‑Fi 再試。")
+        }
         try await mobilePrompt("請從控制中心開啟飛航模式，保持 Wi‑Fi 關閉，確認 LocalDevVPN 已連線，再點「繼續」。")
     }
 
@@ -635,7 +638,14 @@ final class Engine {
         // What's installed may have changed while the app was away.
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
                                                object: nil, queue: .main) { [weak self] _ in
+            self?.loopbackInBackground = false
+            self?.syncLoopback()
             self?.foregroundVisits += 1
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.loopbackInBackground = true
+            self?.syncLoopback()
         }
     }
 
@@ -841,6 +851,7 @@ final class Engine {
             stopBackgroundWork()
             mobileInstall = false
             isRunning = false
+            syncLoopback()
             isCancelling = false
             pairingPIN = nil
             InstallActivity.shared.runEnded(outcome)
@@ -992,6 +1003,10 @@ final class Engine {
             // Only a run that pairs needs Wi-Fi; the tunnel is always required.
             let wifiSatisfied = wifi || !needsFreshPairing || mobileInstall
             if wifiSatisfied && vpn {
+                syncLoopback()
+                if usesWireGuard && si_wireguard_status() == 2 {
+                    throw EngineError.message("本機連接埠正被使用。請完全關閉 a-Shell 和其他側載工具，再重試。")
+                }
                 // Install checks this too, but only while a tunnel is up, and
                 // this run may have started it.
                 guard deviceIPIsUsable() else {
@@ -2663,7 +2678,32 @@ final class Engine {
     // Run single pipeline steps on demand. Errors are logged instead of stopping
     // a run or showing a guide.
 
+    private var usesWireGuard: Bool {
+        NetworkStatus.interfaces().contains { $0.name.hasPrefix("utun") && $0.ipv4 == "10.7.0.10" }
+    }
+
+    @ObservationIgnored private var loopbackInBackground = false
+
+    private func syncLoopback() {
+        if usesWireGuard && (isRunning || !loopbackInBackground) {
+            si_wireguard_start()
+        } else {
+            si_wireguard_stop()
+        }
+    }
+
+    static let loopbackFile: URL? = {
+        guard let config = si_wireguard_config() else { return nil }
+        defer { si_string_free(config) }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Loopback.conf")
+        do {
+            try String(cString: config).write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch { return nil }
+    }()
+
     func checkVPNAndWifi() {
+        syncLoopback()
         let (vpn, wifi, detail) = readNetwork()
         publishNetwork(vpn: vpn, wifi: wifi,
                        vpnText: vpn ? "tunnel up" : "no tunnel (start a loopback VPN)")
@@ -2686,6 +2726,7 @@ final class Engine {
     /// One quiet re-scan of the tunnel and Wi-Fi state. A full-tunnel VPN gets
     /// its cached probe answer, and a probe is started when that's stale.
     func refreshNetworkStatus() {
+        syncLoopback()
         let (vpn, wifi, _) = readNetwork()
         publishNetwork(vpn: vpn, wifi: wifi,
                        vpnText: vpn ? "tunnel up" : "no tunnel (start a loopback VPN)")
@@ -4062,20 +4103,17 @@ enum Guides {
             actionLabel: nil, actionURLString: nil)
     }
 
-    /// Shown when no tunnel is up. Recommends LocalDevVPN, but any VPN on the
-    /// device subnet works.
     static var vpn: Guide {
         Guide(
-            title: L("Connect LocalDevVPN"),
+            title: "連接本機 VPN",
             systemImage: "network",
             steps: [
-                L("Install LocalDevVPN from the App Store and open it."),
-                L("If GitHub is blocked where you are, use a VPN that can proxy your traffic too: iOS runs one VPN at a time, so a local-only tunnel leaves nothing to download SideStore through."),
-                L("Tap Connect so the toggle turns on."),
-                L("Keep Wi-Fi on, then come back here — this continues automatically."),
+                "連上 Wi‑Fi 並安裝 WireGuard。已有 LocalDevVPN 也可以直接連線。",
+                "從 SideNeko 設定分享 Loopback.conf，儲存到「檔案」。",
+                "在 WireGuard 點「＋」，從檔案匯入設定，開啟 Loopback 後回來。"
             ],
-            actionLabel: L("Get LocalDevVPN"),
-            actionURLString: "https://apps.apple.com/app/id6755608044")
+            actionLabel: "取得 WireGuard",
+            actionURLString: "https://apps.apple.com/app/id1441195209")
     }
 
     /// Shown when Device IP holds an address this iPhone already has, usually

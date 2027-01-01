@@ -258,6 +258,13 @@ struct SettingsView: View {
     @ViewBuilder
     private var tunnelSection: some View {
         Section {
+            if let url = Engine.loopbackFile {
+                ShareLink(item: url) {
+                    Label("分享 WireGuard 設定檔", systemImage: "square.and.arrow.up")
+                }
+                Text("將 Loopback.conf 儲存到「檔案」，再於 WireGuard 匯入並開啟。行動網路模式仍需 LocalDevVPN。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             Toggle(L("Start LocalDevVPN when needed"), isOn: Bindable(engine).autoStartVPN)
             Toggle("行動網路模式（Beta）", isOn: Bindable(engine).mobileDataEnabled)
             Button {
@@ -275,7 +282,7 @@ struct SettingsView: View {
             Text("行動網路模式適用於這台裝置的安裝與續簽。首次配對若無法在飛航模式下完成，請先使用 Wi‑Fi。")
             // Explain why the button is disabled, or why it did nothing.
             if !engine.localDevVPNInstalled || localDevVPNDidntOpen {
-                Text(L("LocalDevVPN isn't installed. Get it from the App Store, and this can start it for you."))
+                Text("找不到 LocalDevVPN。使用 Wi‑Fi 時可以改用 WireGuard。")
             }
         }
     }

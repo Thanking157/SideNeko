@@ -21,6 +21,32 @@ mod certs;
 mod entitlements;
 mod error_text;
 mod ffi_util;
+mod wireguard;
+
+#[no_mangle]
+pub extern "C" fn si_wireguard_start() {
+    let _ = std::panic::catch_unwind(wireguard::start);
+}
+
+#[no_mangle]
+pub extern "C" fn si_wireguard_stop() {
+    let _ = std::panic::catch_unwind(wireguard::stop);
+}
+
+#[no_mangle]
+pub extern "C" fn si_wireguard_status() -> i32 {
+    std::panic::catch_unwind(|| wireguard::status().0).unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "C" fn si_wireguard_config() -> *mut c_char {
+    wireguard::config_ffi()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn si_loopback_check(device: *const c_char, wait_ms: i32) -> i32 {
+    wireguard::check_ffi(device, wait_ms)
+}
 mod logging;
 mod p12;
 mod pairing;

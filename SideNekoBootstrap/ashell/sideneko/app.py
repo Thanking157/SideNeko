@@ -5,13 +5,13 @@ import time
 
 from . import VERSION, ashell, catalog, held, http, install, state
 from .apple import gsa, portal as portal_mod
-from .device import jit, services, session as session_mod, tcp, tls_psk, xpc
+from .device import wireguard, jit, services, session as session_mod, tcp, tls_psk, xpc
 from .log import line as log, stage
 from .pairing import flow
 from .sign import bundle, p12
 
 # SideInstaller's eight steps, as its Install tab names them.
-STEPS = ("network", "pair", "connect", "signin", "download", "sign", "install", "finish")
+STEPS = ("download", "network", "pair", "connect", "signin", "sign", "install", "finish")
 PENDING, ACTIVE, WAITING, DONE, FAILED = "pending", "active", "waiting", "done", "failed"
 
 DEVMODE_OFF = "開發者模式尚未開啟。"
@@ -162,8 +162,8 @@ class App:
     def _run():
         return {"running": False, "steps": [
             {"key": k, "title": t, "state": PENDING} for k, t in zip(STEPS, (
-                "連接 LocalDevVPN", "配對這台裝置", "建立本機連線", "登入 Apple 帳號",
-                "驗證 SideNeko IPA", "簽署 SideNeko", "安裝 SideNeko", "完成設定"))
+                "驗證 SideNeko IPA", "連接本機 VPN", "配對這台裝置", "建立本機連線",
+                "登入 Apple 帳號", "簽署 SideNeko", "安裝 SideNeko", "完成設定"))
         ], "status": "", "progress": None, "error": "", "guide": None, "done": None}
 
     def snapshot(self):
@@ -262,6 +262,9 @@ class App:
         with self.lock:
             self.i["device"]["vpn"] = None
 
+        if ashell.is_ashell():
+            wireguard.start()
+
         def check():
             connected = False
             try:
@@ -310,7 +313,7 @@ class App:
             if record is None:
                 raise NotPairedYet(NO_DEVICE)
             s = _bounded(lambda: session_mod.Session(record), 100,
-                         "建立裝置通道逾時。請確認 LocalDevVPN 已連線再試。",
+                         "建立裝置通道逾時。請確認本機 VPN 已連線再試。",
                          cleanup=lambda session: session.close())
             try:
                 values = _bounded(lambda: services.device_values(s), 8, session_mod.NO_ROUTE)
@@ -525,6 +528,7 @@ class App:
                     r.update(running=False, progress=None)
                     if error is None:
                         log("install: done: %s" % done["title"])
+                        wireguard.stop()
                         r["done"] = done
                     else:
                         log("install: stopped: %s" % error)
@@ -544,19 +548,31 @@ class App:
 
     def install_run(self):
         mobile = getattr(self.local, "mobile_data", False)
-        self.set_step("network", ACTIVE)
-        why = None if mobile else session_mod.route()
-        with self.lock:
-            self.i["device"]["vpn"] = why is None
-        if why:
-            raise Failure(why)
-        self.set_step("network", DONE)
         self.status("正在檢查已發布的 SideNeko IPA")
         self.set_step("download", ACTIVE)
         ipa = catalog.download(self.progress, self.check_cancel)
         self.check_cancel()
         self.set_step("download", DONE)
 
+        self.set_step("network", ACTIVE)
+        if ashell.is_ashell():
+            if mobile and session_mod.netinfo.wireguard_active():
+                raise Failure("行動網路模式需要 LocalDevVPN。請切換 VPN 或改用 Wi‑Fi 安裝。")
+            if not mobile:
+                wireguard.start()
+        why = None if mobile else session_mod.route()
+        with self.lock:
+            self.i["device"]["vpn"] = why is None
+        if why:
+            if self.ask("network", "請連接本機 VPN", message="已驗證下載檔。"+why, button="重新檢查") is not True:
+                raise Cancelled("已取消安裝。")
+            self.check_cancel()
+            why = session_mod.route()
+            if why:
+                raise Failure(why)
+            with self.lock:
+                self.i["device"]["vpn"] = True
+        self.set_step("network", DONE)
         # 2 · Get pairing file, 3 · Open the device link.
         paired_now = False
         while True:
@@ -606,8 +622,8 @@ class App:
                     raise Failure("無法建立本機連線。請確認飛航模式及 LocalDevVPN，或改用 Wi‑Fi。")
                 raise Failure(str(last))
             if mobile:
-                raise Failure("無法連接這台裝置。請確認 LocalDevVPN 已連線，或改用 Wi‑Fi。")
-            raise Failure("無法連接這台裝置。請確認 LocalDevVPN 已連線，再重試。（%s）" % last)
+                raise Failure("無法連接這台裝置。請確認本機 VPN 已連線，或改用 Wi‑Fi。")
+            raise Failure("無法連接這台裝置。請確認本機 VPN 已連線，再重試。（%s）" % last)
         with self.lock:
             devmode, ios = self.i["device"]["devmode"], self.i["device"]["ios"]
         if devmode is False:

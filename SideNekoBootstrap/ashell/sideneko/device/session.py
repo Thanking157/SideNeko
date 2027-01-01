@@ -21,15 +21,15 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from .. import state
 from ..log import line as log, stage
 from ..pairing import mdns, netinfo
-from . import rppairing, tls_psk, xpc
+from . import wireguard, rppairing, tls_psk, xpc
 from .tcp import Reassembler, Stack, TcpError
 
 LOOPBACK = "10.7.0.1"
 PAIRING_PORT = 49152
 
 NO_WIFI = "尚未連上 Wi‑Fi，請連線後再試。"
-NO_VPN = "LocalDevVPN 尚未連線，請開啟並點「Connect（連線）」。"
-NO_ROUTE = "無法連到裝置。請檢查 Wi‑Fi 與 LocalDevVPN 是否已連線。"
+NO_VPN = "請在 WireGuard 開啟 Loopback，或連接已安裝的 LocalDevVPN。"
+NO_ROUTE = "無法連到裝置。請檢查 Wi‑Fi 與本機 VPN 是否已連線。"
 
 
 class OpenError(Exception):
@@ -63,6 +63,36 @@ def override_endpoint():
     v = os.environ.get("SIDENEKO_DEVICE", "")
     host, _, port = v.rpartition(":")
     return (host, int(port)) if host and port.isdigit() else None
+
+
+def tcp_echo(host, wait):
+    """Whether a connection to host:P reaches SideNeko's own listener on P: the
+    loopback hands every connection for 10.7.0.1 back to this device with
+    the addresses swapped and the ports unchanged (LocalDevVPN's
+    PacketTunnelProvider, read 2026-11-28; SideNeko's WireGuard server). Without it nothing answers. The
+    connection taken has to come from `host`: on a network whose own
+    10.7.0.1 answered, nothing reaches the listener."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    dial = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        listener.bind(("0.0.0.0", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        dial.settimeout(wait)
+        try:
+            dial.connect((host, port))
+        except (socket.timeout, OSError):
+            return False
+        listener.settimeout(0.5)
+        try:
+            taken, peer = listener.accept()
+        except (socket.timeout, OSError):
+            return False
+        taken.close()
+        return peer[0] == host
+    finally:
+        dial.close()
+        listener.close()
 
 
 def udp_echo(host, data, wait):
@@ -113,19 +143,21 @@ def route(*, allow_without_wifi=False):
     if override_endpoint():
         return None
     if not allow_without_wifi and netinfo.wifi_joined() is False:
-        log("device: not on Wi-Fi (no IPv4 address on en0)")
+        log("device: not on Wi-Fi (no IPv4 address on LAN)")
         return NO_WIFI
     # Two tries: back in the foreground, the first can go nowhere while
     # LocalDevVPN comes back (BariStore 1.1.0's logs).
     for _ in range(2):
         word = ("sideneko %s" % os.urandom(8).hex()).encode()
         try:
-            if udp_echo(LOOPBACK, word, 0.6):
+            if tcp_echo(LOOPBACK, 0.8) or udp_echo(LOOPBACK, word, 0.6):
                 return None
             log("device: nothing came back from %s" % LOOPBACK)
         except OSError as e:
             log("device: %s: %s" % (LOOPBACK, e))
         time.sleep(0.3)
+    if (wireguard.status() or {}).get("error") and netinfo.wireguard_active():
+        return "本機連接埠正被使用。請完全關閉其他側載工具，再點「重新檢查」。"
     return NO_VPN
 
 
@@ -267,7 +299,7 @@ def endpoint():
                     stage("配對服務探索：已驗證動態連接埠")
                     return LOOPBACK, port
                 submit()
-    raise OpenError("找不到裝置的配對服務。請重新連線 LocalDevVPN，再試一次。")
+    raise OpenError("找不到裝置的配對服務。請重新連接本機 VPN，再試一次。")
 
 
 class Tunnel:

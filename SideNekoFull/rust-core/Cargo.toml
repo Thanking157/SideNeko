@@ -10,6 +10,11 @@ name = "sideneko_ffi"
 crate-type = ["staticlib"]
 
 [dependencies]
+x25519-dalek = { version = "2.0.1", features = ["static_secrets"] }
+chacha20poly1305 = "0.10.1"
+blake2 = "0.10.6"
+hmac = "0.12.1"
+getrandom = "0.2"
 # Pinned to the same revision StikPair/StikDebug build against, so both the
 # RPPairing host (StikPair) and the loopback RSD tunnel (StikDebug's
 # tunnel_create_rppairing) we replicate match known-good implementations.

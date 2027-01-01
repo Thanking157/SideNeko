@@ -863,9 +863,9 @@ struct ContentView: View {
                     .foregroundStyle(Theme.negative)
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(L("LocalDevVPN required"))
+                    Text("請連接本機 VPN")
                         .font(.subheadline.weight(.medium))
-                    Text(L("Install LocalDevVPN and connect it. The install runs over its tunnel."))
+                    Text("請在 WireGuard 開啟 Loopback，或連接已安裝的 LocalDevVPN。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

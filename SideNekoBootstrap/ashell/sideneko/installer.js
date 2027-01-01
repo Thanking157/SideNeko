@@ -187,7 +187,7 @@ function render(state) {
   tunnel.textContent = { checking: "正在檢查通道…", on: "通道已連線", off: "通道未連線" }[tunnel.dataset.state];
   byId("vpn-help").hidden = state.vpn !== false;
   byId("check").disabled = state.busy || checking;
-  byId("install").disabled = state.busy || state.vpn !== true;
+  byId("install").disabled = state.busy;
   byId("install-mobile").disabled = state.busy;
 
   const run = state.run;
@@ -208,7 +208,7 @@ function render(state) {
     result.replaceChildren(...items);
   } else if (run.done) {
     result.replaceChildren(node("h2", run.done.title), node("p",
-      "首次安裝後，請到「設定 › 一般 › VPN 與裝置管理」信任你的 Apple 帳號，再開啟 SideNeko。"));
+      "首次安裝後，請到「設定 › 一般 › VPN 與裝置管理」信任你的 Apple 帳號，保持 VPN 連線，關閉 a-Shell 後再開啟 SideNeko。"));
   }
   const key = state.question ? state.boot + ":" + state.question.id
     : state.pairing ? "pair:" + (state.pairing.code || "") : null;

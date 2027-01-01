@@ -40,3 +40,10 @@ the SideNeko, incorporated-source and direct dependency licences, plus a
 
 See [a-Shell bootstrap third-party notices](SideNekoBootstrap/ashell/THIRD_PARTY_NOTICES.md)
 for siboot, BariStore and SideInstaller attribution and license terms.
+
+## Local loopback
+[SideInstaller by FrizzleM & Cyberfilo](https://github.com/FrizzleM/SideInstaller)
+at daaa913 provided the Rust WireGuard responder, adapted for SideNeko's app lifecycle,
+diagnostics and FFI under SideNekoFull/SIDEINSTALLER_LICENSE.md. The local-only
+configuration interoperates with SideStore's em_proxy. The Python responder and tests
+are adapted from [siboot](https://github.com/FrizzleM/siboot) at ab05266.

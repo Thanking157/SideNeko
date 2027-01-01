@@ -53,14 +53,14 @@ The following features are planned for SideNeko v1.0:
 
 Open the [SideNeko install page](https://thanking157.github.io/SideNeko/#guide)
 on the device you want to install on. You'll need iOS or iPadOS 27 or later,
-Wi-Fi, Developer Mode, LocalDevVPN, and a-Shell or a-Shell mini.
+Wi-Fi, Developer Mode, WireGuard or an existing LocalDevVPN installation, and a-Shell or a-Shell mini.
 
 ```sh
 curl -fsSL https://thanking157.github.io/SideNeko/bootstrap.sh | sh
 ```
 
-1. Tap **Connect** in LocalDevVPN. Paste the command in a-Shell and allow Local Network access.
-2. Tap **Install SideNeko** in the a-Shell page. If it says **Tunnel off**, connect LocalDevVPN and tap **Check again**.
+1. Import [Loopback.conf](https://thanking157.github.io/SideNeko/Loopback.conf) into WireGuard and enable it, or tap **Connect** in LocalDevVPN. Paste the command in a-Shell and allow Local Network access.
+2. Tap **Install SideNeko** in the a-Shell page. If it says **Tunnel off**, enable the loopback VPN and tap **Check again**.
 3. On the first install, tap **Start pairing**. Go to Settings › Privacy & Security › Developer Mode › **Pair with SideNeko** and enter the device passcode and the code shown in Picture in Picture.
 4. Return to a-Shell to sign in to Apple and complete 2FA. Keep a-Shell in the foreground until signing and installation finish.
 5. For the first install, trust your Apple Account in Settings › General › VPN & Device Management.

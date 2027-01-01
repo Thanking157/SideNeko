@@ -227,11 +227,14 @@ def serve(saved):
     port = free_port(saved.port if saved else None)
     running = Running(port, saved.key if saved else os.urandom(16).hex())
     held.start()
+    from .device import wireguard
     app = app_mod.App()
     server = web.Web(app, port, running.key)
     try:
         server.start()
     except OSError as e:
+        wireguard.stop()
+        held.stop()
         say("無法在連接埠 %d 開啟安裝器頁面。（%s）" % (port, e))
         return 1
     running.save()
@@ -261,6 +264,7 @@ def serve(saved):
         pass
     app.cancel_install()
     server.stop()
+    wireguard.stop()
     app.drop_session()
     held.stop()
     log("quit")

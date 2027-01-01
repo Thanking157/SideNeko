@@ -75,6 +75,15 @@ def ed25519_sign(seed, message):
     return ed25519.Ed25519PrivateKey.from_private_bytes(seed).sign(message)
 
 
+def chacha(key):
+    return ChaCha20Poly1305(key)
+
+
+def x25519_private(raw):
+    private = x25519.X25519PrivateKey.from_private_bytes(raw)
+    return private, private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+
 def x25519_pair():
     """(private key object, its 32-byte public key)."""
     k = x25519.X25519PrivateKey.generate()

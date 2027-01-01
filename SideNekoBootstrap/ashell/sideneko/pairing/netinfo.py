@@ -117,6 +117,27 @@ def _is_vpn(iface, entry):
         entry["addr"].startswith("10.7.") or (entry["peer"] or "").startswith("10.7."))
 
 
+def _lan(ifaces, route=None):
+    """(interface, inet entry) of this device's Wi-Fi, or None. Wi-Fi is
+    usually en0, but not always: interface names are not API, and a user's
+    iPhone14,5 had its Wi-Fi address on en2 and none on en0 (BariStore 1.3.3
+    looked at en0 only and said "Not on Wi-Fi", as siboot's `links` did).
+    So any `en` interface (Wi-Fi, or Ethernet through an adapter) with an
+    IPv4 address that is not link-local: the one the system routes the local
+    network through first, then en0, then the first. From BariStore 1.3.4, by
+    way of siboot X (iamgasgass/sibootX)."""
+    found = [(i, e) for i in ifaces if re.fullmatch(r"en\d+", i["name"])
+             for e in i["inet"] if not _link_local(e["addr"])]
+    return next((f for f in found if f[1]["addr"] == route), None) or \
+        next((f for f in found if f[0]["name"] == "en0"), None) or (found[0] if found else None)
+
+
+def wireguard_active():
+    text, _ = run_ifconfig()
+    return any(i["name"].startswith("utun") and e["addr"] == "10.7.0.10"
+               for i in parse_ifconfig(text or "") for e in i["inet"])
+
+
 def discover():
     """A dict: interfaces, inets [(iface, addr)] and inet6s [(iface, addr)] of
     every address this device has, wifi {iface, addr, mask, broadcast,
@@ -126,6 +147,7 @@ def discover():
     ifaces = parse_ifconfig(text) if text else []
     info = {"how": how, "interfaces": ifaces, "wifi": None, "vpn": None, "v6": None, "route": route_address(),
             "inets": [], "inet6s": []}
+    lan = _lan(ifaces, info["route"])
     for i in ifaces:
         for e in i["inet"]:
             if not e["addr"].startswith("127."):
@@ -137,14 +159,14 @@ def discover():
                 continue
             if i["name"].startswith(("utun", "ipsec", "pdp_ip")) or i["name"] == "lo0":
                 continue
-            if info["wifi"] is None or i["name"] == "en0":
+            if lan == (i, e):
                 mask = e["mask"] or "255.255.255.0"
                 info["wifi"] = {"iface": i["name"], "addr": e["addr"], "mask": mask,
                                 "broadcast": e["broadcast"] or _broadcast(e["addr"], mask)}
         for a in i["inet6"]:
             if a != "::1":
                 info["inet6s"].append((i["name"], a))
-        if i["name"] == "en0" and info["v6"] is None:
+        if lan and lan[0] is i and info["v6"] is None:
             for a in i["inet6"]:
                 if a.lower().startswith("fe80"):
                     info["v6"] = a.split("%")[0]
@@ -166,5 +188,4 @@ def wifi_joined():
     text, _ = run_ifconfig()
     if not text.strip():
         return None
-    return any(i["name"] == "en0" and any(not _link_local(e["addr"]) for e in i["inet"])
-               for i in parse_ifconfig(text))
+    return _lan(parse_ifconfig(text)) is not None

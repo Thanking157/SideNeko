@@ -14,6 +14,12 @@ extern "C" {
 #endif
 
 // ---------------------------------------------------------------------------
+void si_wireguard_start(void);
+void si_wireguard_stop(void);
+int32_t si_wireguard_status(void);
+char *si_wireguard_config(void);
+int32_t si_loopback_check(const char *device, int32_t wait_ms);
+
 // Logging spine (STEP 1)
 // ---------------------------------------------------------------------------
 

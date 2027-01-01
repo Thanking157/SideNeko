@@ -133,7 +133,7 @@ enum NetworkStatus {
         }
         return Scan(route: route,
                     fallbackMatch: fallbackMatch,
-                    wifi: ifs.contains { $0.name == "en0" },
+                    wifi: ifs.contains { $0.name.hasPrefix("en") && Int($0.name.dropFirst(2)) != nil && !$0.ipv4.hasPrefix("169.254.") },
                     detail: ifs.map { "\($0.name)=\($0.ipv4)" }.joined(separator: ", "),
                     probeTarget: probeTarget)
     }
